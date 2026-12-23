@@ -62,7 +62,7 @@ export function createHost(ctx) {
     m.curious = damp(m.curious, near > .02 || b.calling ? 1 : 0, 3, dt); m.asleep = damp(m.asleep, quiet > 75 && !near ? 1 : 0, near ? 6 : .5, dt);
     m.idle = clamp(1 - Math.max(m.startled, m.playful, m.curious, m.asleep), 0, 1);
     b.energy = damp(b.energy, clamp(.45 + m.startled * .8 + m.playful * .35 + m.curious * .15 - m.asleep * .35 + (ctx.audio.on ? ctx.audio.level * .5 : 0), .08, 1.6), 4, dt);
-    let best = null, bd = .45; for (const h of ctx.hands?.list ?? []) if (h.present) { const p = h.joints[8], d = p.distanceTo(b.pos); if (d < bd) { bd = d; best = p; } }
+    let best = null, bd = .45; for (const h of ctx.hands?.list ?? []) if (h.present && !h.busy) { const p = h.joints[8], d = p.distanceTo(b.pos); if (d < bd) { bd = d; best = p; } }
     const face = ctx.faces.list[0]?.pos, tgt = best ?? (quiet > 6 || !b.attention ? face : null);
     if (tgt) { b.attention ??= V().copy(tgt); b.attention.lerp(tgt, 1 - Math.exp(-6 * dt)); } else if (!best && !face) b.attention = null;
   }
@@ -75,7 +75,7 @@ export function createHost(ctx) {
     else if (b.calling) { const h = b.calling.hand, p = h?.present ? h.palm : null; b.calling.t -= dt; if (!p || b.calling.t < 0) b.calling = null; else { _a.copy(p.pos).addScaledVector(p.normal, r * .9 + .03); spring(b.pos, b.vel, _a, 1.5, .8, dt); } }
     else if (b.free > 0) { b.free -= dt; b.vel.multiplyScalar(Math.exp(-(b.free < 1 ? 2.2 : .5) * dt)); b.pos.addScaledVector(b.vel, dt); bounce(b, r, desk); }
     else {
-      const t = ctx.t * (.6 + b.energy * .5), wander = .018 + .012 * b.mood.playful; host.home(b, _a);
+      const t = ctx.t * (.6 + b.energy * .5), wander = .018 + .012 * b.mood.playful; host.home(b, _a); if (b.dodge) _a.add(b.dodge); /* makes room for busy hands, set by touch */
       _a.x += noise(b.seed, t) * wander * 1.5; _a.y += noise(b.seed + 5, t * 1.3) * wander - b.mood.asleep * r * .35; _a.z += noise(b.seed + 9, t) * wander;
       if (b.attention && b.mood.asleep < .5) { _b.copy(b.attention).sub(b.pos); const d = _b.length(); if (d > r * 1.2 && d < .5) _a.addScaledVector(_b.normalize(), .035 * b.mood.curious * (1 - b.mood.startled * 2)); }
       spring(b.pos, b.vel, _a, .55 + .5 * b.mood.startled, .62, dt);
