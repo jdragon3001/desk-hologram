@@ -19,7 +19,7 @@ const inv = new Matrix4(), w = new Vector3(), vw = new Vector3();
 class Track {
   constructor(id) {
     this.x = new Float64Array(N); this.v = new Float64Array(N); this.err = new Float64Array(N); this.r = new Float64Array(N); this.g = new Float64Array(N);
-    this.m = new Float64Array(N); this.t = -1; this.t0 = 0; this.votes = 0; this.id = id; this.n = 0; this.pose = new Matrix4(); this.hand = makeHand(id, 'right'); this.score = 0;
+    this.m = new Float64Array(N); this.t = -1; this.t0 = 0; this.votes = 0; this.id = id; this.n = 0; this.gone = TUNE.gone; this.pose = new Matrix4(); this.hand = makeHand(id, 'right'); this.score = 0;
   }
   channels(P) { // P: 63 camera-space metres, z negative forward
     const m = this.m; let z = 0; for (const i of [0, 5, 9, 13, 17]) z -= P[i * 3 + 2] / 5;
@@ -28,7 +28,7 @@ class Track {
     return m;
   }
   measure(t, P, tShow, quality) {
-    const m = this.channels(P), first = this.t < 0, dt = Math.min(.2, Math.max(.004, t - this.t));
+    const m = this.channels(P), first = this.t < 0, dt = Math.min(Math.max(.2, this.gone / 2), Math.max(.004, t - this.t));
     if (first) { this.x.set(m); this.v.fill(0); this.err.fill(0); this.g.fill(0); this.t0 = t; }
     else {
       const before = this.lead(tShow), px = this.x, v = this.v;
@@ -62,8 +62,8 @@ class Track {
       h.vel[i].set(p[0] * X + p[4] * Y + p[8] * Z, p[1] * X + p[5] * Y + p[9] * Z, p[2] * X + p[6] * Y + p[10] * Z);
       h.radii[i] = RADII[i] * h.size;
     }
-    h.age = tShow - this.t0; h.lost = lost; h.confidence = this.score * (lost < TUNE.coast ? 1 : Math.max(0, 1 - (lost - TUNE.coast) / (TUNE.gone - TUNE.coast)));
-    (h.eye ??= new Vector3()).setFromMatrixPosition(this.pose); h.present = this.n >= 2 && lost < TUNE.gone; derive(h);
+    h.age = tShow - this.t0; h.lost = lost; h.confidence = this.score * (lost < TUNE.coast ? 1 : Math.max(0, 1 - (lost - TUNE.coast) / (this.gone - TUNE.coast)));
+    (h.eye ??= new Vector3()).setFromMatrixPosition(this.pose); h.present = this.n >= 2 && lost < this.gone; derive(h);
   }
 }
 
@@ -72,7 +72,8 @@ export function createTracks({ mirrored = true } = {}) {
   const c = new Vector3(), centre = P => { c.set(0, 0, 0); for (const i of [0, 5, 9, 17]) { c.x += P[i * 3] / -P[i * 3 + 2] / 4; c.y += P[i * 3 + 1] / -P[i * 3 + 2] / 4; c.z += -P[i * 3 + 2] / 4; } return c; };
   const span = P => Math.hypot(P[27] / -P[29] - P[0] / -P[2], P[28] / -P[29] - P[1] / -P[2]);
   return {
-    list, get tracks() { return tracks; },
+    list, gone: TUNE.gone,      // longer when answers come slowly, or a hand would be dropped before its second sighting
+    get tracks() { return tracks; },
     /** t: capture time. cam: camera.matrixWorld at capture. dets: [{ apparent:'left'|'right', score, P:Float32Array(63) camera space, size }] */
     measure(t, cam, dets, tShow) {
       // the same hand found twice: keep the surer one
@@ -95,18 +96,18 @@ export function createTracks({ mirrored = true } = {}) {
       for (const [, k, d] of pairs) if (!usedK.has(k) && !usedD.has(d)) { usedK.add(k); usedD.add(d); this.put(k, d, t, cam, tShow); }
       for (const d of dets) if (!usedD.has(d)) { const k = new Track(next++); tracks.push(k); this.put(k, d, t, cam, tShow); }
       // both hands cannot be the same hand: the weaker claim gives way
-      const live = tracks.filter(k => tShow - k.t < TUNE.gone);
+      const live = tracks.filter(k => tShow - k.t < this.gone);
       if (live.length === 2 && live[0].apparent === live[1].apparent) { const [a, b] = Math.abs(live[0].votes) >= Math.abs(live[1].votes) ? live : [live[1], live[0]]; if (Math.abs(b.votes) < Math.abs(a.votes) * .8) this.side(b, a.apparent === 'right' ? 'left' : 'right'); }
     },
     side(k, apparent) { k.apparent = apparent; k.hand.apparent = apparent; k.hand.side = mirrored ? (apparent === 'right' ? 'left' : 'right') : apparent; },
     put(k, d, t, cam, tShow) {
       k.votes = Math.max(-8, Math.min(8, k.votes + (d.apparent === 'right' ? 1 : -1) * (d.score - .4)));
       if (!k.apparent || Math.abs(k.votes) > 1.2) this.side(k, k.apparent && Math.abs(k.votes) <= 1.2 ? k.apparent : k.votes > 0 ? 'right' : 'left');
-      k.pose.copy(cam); k.score = d.score; k.hand.size = d.size || 1; k.measure(t, d.P, tShow, d.quality ?? 1);
+      k.gone = this.gone; k.pose.copy(cam); k.score = d.score; k.hand.size = d.size || 1; k.measure(t, d.P, tShow, d.quality ?? 1);
     },
     update(tShow, dt) {
-      tracks = tracks.filter(k => tShow - k.t < TUNE.gone + .1); list.length = 0;
-      for (const k of tracks) { k.write(tShow, dt); if (k.hand.present) list.push(k.hand); }
+      tracks = tracks.filter(k => tShow - k.t < this.gone + .1); list.length = 0;
+      for (const k of tracks) { k.gone = this.gone; k.write(tShow, dt); if (k.hand.present) list.push(k.hand); }
       return list;
     },
     reset() { tracks = []; list.length = 0; },

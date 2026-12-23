@@ -5,7 +5,7 @@ self.fetch = (u, o) => new URL(u?.url ?? u, here).origin === here ? real(u, o) :
 if (self.XMLHttpRequest) { const open = XMLHttpRequest.prototype.open; XMLHttpRequest.prototype.open = function (m, u, ...r) { if (new URL(u, here).origin !== here) throw new Error('blocked'); return open.call(this, m, u, ...r); }; }
 if (navigator.sendBeacon) navigator.sendBeacon = () => true;
 
-let hands, near, nearHas = 0, outside = 0, since = 9, faces, lastTs = 0, solveHand, n = 0, opts = {}, canvas, g;
+let wide = false, rest = 0, hands, near, nearHas = 0, outside = 0, since = 9, faces, lastTs = 0, solveHand, n = 0, opts = {}, canvas, g;
 const lock = () => { let k; const p = new Promise(r => k = r); return [p, k]; };
 self.onmessage = async ({ data: m }) => {
   if (m.type === 'init') {
@@ -30,8 +30,17 @@ self.onmessage = async ({ data: m }) => {
   try {
     // The palm finder sees every picture at 192 pixels, so a fist across the desk is only a few pixels wide. The enlarged part finds it.
     // The whole picture is searched too, but only as often as needed: always while it holds a hand the close view lacks.
+    // lean (the processor instead of the graphics chip): one search per picture. The close view, or the whole picture for as long as only that one has a hand.
+    if (opts.lean && near) {
+      if (rest > 0) rest--;
+      if (wide || !close) {
+        add(hands.detectForVideo(bmp, ts), null, 0); const inside = close && out.some(h => h.c[0] > box[0] + .05 && h.c[0] < box[0] + box[2] - .05 && h.c[1] > box[1] + .05 && h.c[1] < box[1] + box[3] - .05);
+        if (!out.length || (inside && !rest)) wide = false;
+      } else { add(near.detectForVideo(close, ts), box, 1); if (!out.length) { wide = true; rest = 15; } }
+    } else {
     if (close && near) { add(near.detectForVideo(close, ts), box, 1); nearHas = out.length; } else nearHas = 0;
     if (!nearHas || outside || ++since > 3 || m.raw) { since = 0; const r = hands.detectForVideo(bmp, ts), had = out.length; add(r, null, 0); outside = out.slice(had).filter(h => !out.slice(0, had).some(k => k.apparent && Math.hypot(k.c[0] - h.c[0], k.c[1] - h.c[1]) < .06)).length; }
+    }
     function add(r, q, zoomed) {
       for (let i = 0; i < r.landmarks.length; i++) {
         const lm = new Float32Array(63), world = new Float32Array(63), c = r.handedness[i][0];
@@ -41,6 +50,7 @@ self.onmessage = async ({ data: m }) => {
       }
     }
     if (wantFace && faces) face = faces.detectForVideo(bmp, ts).detections.map(d => ({ box: d.boundingBox, k: d.keypoints.map(p => [p.x, p.y]), score: d.categories[0]?.score ?? 0 }));
+    if (opts.slow) { const end = performance.now() + opts.slow; while (performance.now() < end); }      // tests only: a busy graphics chip
   } catch (e) { self.postMessage({ type: 'error', error: String(e?.stack || e) }); }
   bmp.close?.(); close?.close?.();
   self.postMessage({ type: 'result', id, t, out, face, ms: performance.now() - t0 });
