@@ -17,7 +17,8 @@ export function depthTexture(w, h, format = THREE.RedFormat, n = 1, filter = THR
   const t = new THREE.DataTexture(new Float32Array(w * h * n), w, h, format, THREE.FloatType); t.minFilter = t.magFilter = filter; t.flipY = false; t.unpackAlignment = 4; return t;
 }
 // copy a top-left-first map into a texture whose v=0 is the bottom of the picture (same uv as the screen)
-export function putFlipped(tex, src, w, h, n = 1) { const d = tex.image.data; for (let y = 0; y < h; y++) d.set(src.subarray(y * w * n, (y + 1) * w * n), (h - 1 - y) * w * n); tex.needsUpdate = true; }
+// The picture's size can change between two answers of the worker (another camera, another clip): the texture follows.
+export function putFlipped(tex, src, w, h, n = 1) { if (tex.image.width !== w || tex.image.height !== h) { const T = tex.image.data.constructor; tex.dispose(); tex.image = { data: new T(w * h * n), width: w, height: h }; } const d = tex.image.data; for (let y = 0; y < h; y++) d.set(src.subarray(y * w * n, (y + 1) * w * n), (h - 1 - y) * w * n); tex.needsUpdate = true; }
 
 // ---- hands: every bone is a round cone drawn as a screen quad, exact depth from the ray hit.
 // r = depth of the skin, g = how deep inside the capsule outline this pixel is: 1 at the axis, .5 at the skin outline, 0 at `GROW` radii out

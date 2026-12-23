@@ -22,7 +22,7 @@ const ctx = {
 ctx.saveSettings = () => { try { localStorage.setItem('desk-hologram', JSON.stringify(ctx.settings)); } catch {} };
 ctx.camera.rotation.x = -.2;
 window.__app = ctx; ctx.errors = [];
-addEventListener('error', e => ctx.errors.push(String(e.message))); addEventListener('unhandledrejection', e => ctx.errors.push(String(e.reason?.stack || e.reason)));
+addEventListener('error', e => ctx.errors.push(String(e.error?.stack || e.message))); addEventListener('unhandledrejection', e => ctx.errors.push(String(e.reason?.stack || e.reason)));
 
 const safe = async (name, f, fallback) => { try { return await f(); } catch (e) { console.error(name, e); ctx.errors.push(name + ': ' + (e.stack || e)); return fallback; } };
 const nothing = { list: [], update() {}, latency: 0 };
