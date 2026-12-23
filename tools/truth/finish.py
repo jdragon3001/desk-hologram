@@ -32,16 +32,32 @@ def join(plate, x, soft=14):
     ramp = lambda n, lo, hi: np.minimum(np.where(lo > 0, (np.arange(n) - lo) / soft, 1), np.where(hi < n - 1, (hi - np.arange(n)) / soft, 1)).clip(0, 1); q = lambda t: t * t * (3 - 2 * t); w = (q(ramp(H, r[0], r[-1]))[:, None] * q(ramp(W, c[0], c[-1]))[None]).astype(np.float32)
     lp, lx = (np.log(cv2.GaussianBlur(np.maximum(v, 0), (0, 0), 1.5) + .004) for v in (plate, x)); d = cv2.GaussianBlur(cv2.dilate(np.abs(lp - lx).max(2), np.ones((5, 5))), (0, 0), 2); d = np.clip((d - .008) / .05, 0, 1); w = (w * d * d * (3 - 2 * d))[..., None]
     return cv2.resize(plate * (1 - w) + x * w, (1280, 720), interpolation=cv2.INTER_CUBIC)
+START = {'t04-cup-desk': 22}        # first frame used (even): before it the hand came up through the desk
+GROW = {'t04-cup-desk': .005}      # the palm stopped 2 mm under the unseen ball: a bigger ball rests in it. gap = |skin - centre| - radius, so every gap falls by the same 5 mm
+def grow(J, by):
+    J['ball']['radius'] = round(J['ball']['radius'] + by, 5); ev = []
+    for q, h in J['hands'].items():
+        g = np.round(np.array(h['gap']) - by, 5); h['gap'] = g.tolist()
+        for k in range(6):
+            for f in range(len(g) - 1):
+                a, b = g[f, k], g[f + 1, k]
+                if (a > 0) != (b > 0): t = (f + a / (a - b)) / J['fps']; ev.append(dict(type='begin' if a > 0 else 'end', hand=q, part=k, t=round(float(t), 4), held=any(e['begin'] <= t <= e['end'] for e in J['holds'])))
+    J['contacts'] = sorted(ev, key=lambda e: e['t'])
 def touch(name):
     d = f'{RAW}/{name}'; J = json.load(open(d + '/truth.json')); n = J['frames']; have = len([x for x in os.listdir(d + '/b') if x[4:] == '.exr']); o = f'{PUB}/touch/{name}'; os.makedirs(o, exist_ok=True); noise = dict(a=2e-6, b=1.2e-4, blur=.55, black=.002); rng = np.random.default_rng(1)
+    if name in GROW: grow(J, GROW[name])
     if have < n:          # the end was left out on purpose (`stop` in touch.py): cut the truth to match
         cut = lambda v: v[:have] if isinstance(v, list) and len(v) == n else {k: cut(x) for k, x in v.items()} if isinstance(v, dict) else v
         J.update({k: cut(J[k]) for k in ('hands', 'ball')}, frames=have, contacts=[e for e in J['contacts'] if e['t'] < have / J['fps']]); n = have
+    s0 = START.get(name, 0)
+    if s0:
+        tail = lambda v: v[s0:] if isinstance(v, list) and len(v) == n else {k: tail(x) for k, x in v.items()} if isinstance(v, dict) else v; dt = s0 / J['fps']
+        J.update({k: tail(J[k]) for k in ('hands', 'ball')}, frames=n - s0, contacts=[{**e, 't': round(e['t'] - dt, 4)} for e in J['contacts'] if e['t'] >= dt], holds=[{**e, 'begin': round(e['begin'] - dt, 4), 'end': round(e['end'] - dt, 4)} for e in J['holds']])
     enc = encoder(o + '/clip.part.mp4', 1280, 720, J['fps']); plate = rgb(d + '/plate.exr').astype(np.float32)
-    for f in range(n): enc.stdin.write(webcam(join(plate, rgb(f'{d}/b/{f:04d}.exr').astype(np.float32), 90 if 'desk' in name else 14), J['exposure'], rng, **noise).tobytes())
+    for f in range(s0, n): enc.stdin.write(webcam(join(plate, rgb(f'{d}/b/{f:04d}.exr').astype(np.float32), 90 if 'desk' in name else 14), J['exposure'], rng, **noise).tobytes())
     enc.stdin.close(); assert enc.wait() == 0; os.replace(o + '/clip.part.mp4', o + '/clip.mp4')
     with open(o + '/depth.bin', 'wb') as Z, open(o + '/mask.bin', 'wb') as K:
-        for f in range(0, n, J['depth'].get('every', 1)): z, k = depth_mask(f'{d}/t/{f:04d}.exr'); Z.write(z.tobytes()); K.write(k.tobytes())
+        for f in range(s0, n, J['depth'].get('every', 1)): z, k = depth_mask(f'{d}/t/{f:04d}.exr'); Z.write(z.tobytes()); K.write(k.tobytes())
     J['noise'] = noise; J['clip'] = 'clip.mp4'; json.dump(J, open(o + '/truth.json', 'w')); print('published', name)
 def layer(c, *names): return next(v for k, v in c.items() if any(n in k for n in names))
 def save_exr(p, x):
