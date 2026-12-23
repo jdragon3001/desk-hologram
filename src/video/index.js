@@ -13,7 +13,10 @@ export async function wait(id, onProgress = () => {}) {
 export async function openJob(ctx, id) {
   const base = `/media/jobs/${encodeURIComponent(id)}`, solve = await fetch(`${base}/solve.json`).then(r => { if (!r.ok) throw new Error('This clip is not solved yet.'); return r.json(); });
   await ctx.source.openClip(`${base}/frames.mp4`, { mirror: false, play: !ctx.params.has('t0'), max: 1920 });
-  const old = ctx.room; ctx.room = createVideoRoom(ctx, base, solve); old?.dispose?.(); ctx.videoJob = { id, solve, base }; await ctx.room.settle(); ctx.bus.emit('video-open', ctx.videoJob); return ctx.room;
+  const old = ctx.room; ctx.room = createVideoRoom(ctx, base, solve); old?.dispose?.(); ctx.videoJob = { id, solve, base }; await ctx.room.settle();
+  // a close-up of a few cups gets a small hologram, not one that fills the picture
+  ctx.room.fit = b => { const f = solve.frames[0], d = ctx.room.spot.pos.distanceTo(V(f.pos)); if (b && solve.desk && d > .05) b.scale = Math.min(b.scale, Math.max(.3, .28 * d * Math.min(solve.w, solve.h) / 2 / f.fy / b.radius * b.scale)); }; ctx.room.fit(ctx.host?.focus);
+  ctx.bus.emit('video-open', ctx.videoJob); return ctx.room;
 }
 export function createVideoRoom(ctx, base, S) {
   const F = S.frames, N = F.length, { w, h } = S.depth, bytes = w * h * 2, cache = new Map(), wait = new Map(), K = 48;

@@ -44,7 +44,7 @@ async function boot() {
   await Promise.race([src, new Promise(r => { ctx.stageGo = r; })]); if (q.get('job')) await safe('video', async () => (await import('../video/index.js')).openJob(ctx, q.get('job')));
   if (fixed) { await room.then(r => ctx.room = r ?? ctx.room); await hands.then(h => ctx.hands = h); await touch.then(h => ctx.touch = h); }
   else { room.then(r => { if (!ctx.stage) ctx.room = r ?? ctx.room; else r?.dispose?.(); }); hands.then(h => ctx.hands = h); touch.then(h => ctx.touch = h); }
-  await safe('hologram', () => ctx.host.start(q.get('holo') || ctx.settings.holo || 'thread'));
+  await safe('hologram', () => ctx.host.start(q.get('holo') || ctx.settings.holo || 'thread')); ctx.room?.fit?.(ctx.host.focus);
   Promise.all([room, hands, touch]).then(() => { ctx.ready = true; ctx.bus.emit('ready'); });
   if (!fixed) requestAnimationFrame(loop);
   ctx.booted = true;
