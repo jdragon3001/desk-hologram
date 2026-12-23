@@ -124,7 +124,7 @@ export function createThreads({
       vec2 a = scr(projectionMatrix*modelViewMatrix*vec4(P(max(k-1,0),id),1)), b = scr(projectionMatrix*modelViewMatrix*vec4(P(min(k+1,uM-1),id),1));
       vec2 t = b - a; float l = length(t); t = l > 1e-3 ? t/l : vec2(1,0); vec2 n = vec2(-t.y,t.x);
       float w = uWidth * mix(.7,1.3,h.z) * .5 * pxPerM(c.w) * (1. + 1.1*bd), mn = uMinPx*.5*(1. + .35*bd), W = max(w,mn);
-      float blur = abs(dot(smear(c,P0(k,id)),n))*.5 + coc(c.w), B = W + blur;
+      float blur = abs(dot(smear(c,P0(k,id)),n))*.5 + coc(c.w); blur = mix(blur, min(blur, 1.5*W), bd); float B = W + blur;
       vX = vec2(side*(B+1.), B);
       vec3 col = mix(uDim, mix(uColor, uTint, step(.72,h.w)*.6), smoothstep(.1,1.1,R.w + O.w)); col = mix(col, uHot, clamp(O.w*.7,0.,.8));
       float day = dayAt(c), near = smoothstep(.02,.06,c.w), one = min(w/B,1.);
@@ -273,7 +273,7 @@ export function createThreads({
 }
 
 // ---- Ready-made shape: field lines between moving hubs, wrapped on a ball. Length is the magic number: 0 = shell of dashes, 1 = full threads.
-export const MAX_HUB = 6, MAX_BURST = 6, TRAIL = 16;
+export const MAX_BREAK = 4, MAX_HUB = 6, MAX_BURST = 6, TRAIL = 16;
 export function fieldLines({ radius = .11, points = 32, loose = .06, stray = .035 } = {}) {
   const uniforms = {
     uR: { value: radius }, uHub: { value: vec4s(MAX_HUB) },                  // xyz in units of radius, w = pull (+ source, - sink)
@@ -287,17 +287,22 @@ export function fieldLines({ radius = .11, points = 32, loose = .06, stray = .03
     uClump: { value: .75 },                                                   // threads gather into sheets with gaps between
     uPinch: { value: new THREE.Vector4(0, 0, 0, 0) },                                  // near this local point threads shrink to dashes, w = how much
     uA: { value: new THREE.Vector3() }, uB: { value: new THREE.Vector3() }, uTaut: { value: 0 },
+    uBreak: { value: vec4s(MAX_BREAK) }, uBreakS: { value: vec4s(MAX_BREAK) },   // a poke: contact xyz (radii), age s; reach (radii), dent (radii), ring light
+    uStill: { value: 0 },                                                    // 1 = no beads at all, threads only
     uPull: { value: new THREE.Vector4(1, 0, 0, 1) },                         // axis, stretch factor (volume kept)
     uBurst: { value: vec4s(MAX_BURST) }, uBurstD: { value: vec4s(MAX_BURST) },   // start xyz, age; direction xyz, speed (radius/s)
   };
   const shape = /* glsl */`
-  uniform vec4 uHalf; uniform float uClump, uShell, uCross, uDom; uniform float uR, uLen[${TRAIL}], uSquash, uSkin, uFlow, uFuzz, uCarry, uTaut, uClock; uniform vec4 uHub[${MAX_HUB}], uSweep, uPinch, uPull, uBurst[${MAX_BURST}], uBurstD[${MAX_BURST}]; uniform mat3 uTurn; uniform vec3 uA, uB;
+  uniform vec4 uBreak[${MAX_BREAK}], uBreakS[${MAX_BREAK}]; uniform float uStill; uniform vec4 uHalf; uniform float uClump, uShell, uCross, uDom; uniform float uR, uLen[${TRAIL}], uSquash, uSkin, uFlow, uFuzz, uCarry, uTaut, uClock; uniform vec4 uHub[${MAX_HUB}], uSweep, uPinch, uPull, uBurst[${MAX_BURST}], uBurstD[${MAX_BURST}]; uniform mat3 uTurn; uniform vec3 uA, uB;
   const float HALF = ${(points / 2).toFixed(1)};
   bool isLoose(vec4 h){ return h.y < ${loose.toFixed(4)}; }
   vec3 seed(int id, vec4 h){ float i = float(id)+.5, y = fract(i*.7548776662), a = i*2.39996323; y = 1.-2.*y; float r = sqrt(max(0.,1.-y*y)); vec3 p = vec3(cos(a)*r,y,sin(a)*r);
     return uTurn * normalize(p + (h.xyz-.5)*.12) * (h.z < .8 ? mix(.95,1.,h.w) : mix(.4,.95,h.w)); }
+  float broken(vec3 s, vec4 h){ float b = 0.;                                  // only threads around the contact break; they join again from the far side back to the finger, whole after 1.2 s
+    for (int j=0;j<${MAX_BREAK};j++) { vec4 q = uBreakS[j]; if (q.x <= 0.) continue; float d = distance(s,uBreak[j].xyz) + (h.y-.5)*.24, age = uBreak[j].w, t = .3 + .45*(1.-clamp(d/q.x,0.,1.));
+      b = max(b, (1.-smoothstep(q.x-.1,q.x+.04,d)) * smoothstep(-.02,.05,age - d*.09) * (1.-smoothstep(t,t+.42,age))); } return b; }
   float lenOf(vec3 s, vec4 h){ float x = clamp((distance(s,uSweep.xyz)*uSweep.w + h.x*.05)*40., 0., ${(TRAIL - 1).toFixed(1)}-.001); int k = int(x); float l = mix(uLen[k],uLen[k+1],fract(x));
-    vec3 d = s*uR - uPinch.xyz; l *= 1. - uPinch.w*exp(-dot(d,d)/(.0016)); l *= 1. - uHalf.w*smoothstep(.1,.75,dot(s,uHalf.xyz) + (h.w-.5)*.5); return clamp(l,0.,1.3); }
+    vec3 d = s*uR - uPinch.xyz; l *= 1. - uPinch.w*exp(-dot(d,d)/(.0016)); l *= 1. - uHalf.w*smoothstep(.1,.75,dot(s,uHalf.xyz) + (h.w-.5)*.5); l *= 1. - broken(s,h); return clamp(l,0.,1.3); }
   float halfLen(float l, vec4 h){ return mix(.075, mix(.18,1.9,h.x), l*l*(3.-2.*min(l,1.))); }
   vec3 field(vec3 p, out float near){ vec3 e = vec3(0); near = 9.; for (int j=0;j<${MAX_HUB};j++){ float q = uHub[j].w; if (abs(q) < .01) continue; vec3 d = p-uHub[j].xyz; float r2 = dot(d,d)+1e-5; near = min(near, r2/min(1.,abs(q)*2.)); e += q*d/(r2*sqrt(r2+.12)); } near = sqrt(near); return e; }
   float knot(vec3 p){ float m = 1e-3, s = 0.; for (int j=0;j<${MAX_HUB};j++) m = max(m, abs(uHub[j].w)); for (int j=0;j<${MAX_HUB};j++){ float q = abs(uHub[j].w)/m; if (q < .02) continue; vec3 d = p-uHub[j].xyz; float r2 = dot(d,d); s += q*q*q*(exp(-r2/.012)*5. + exp(-r2/.1)*1.5); } return s; }   // one strong knot, the rest soft
@@ -319,12 +324,16 @@ export function fieldLines({ radius = .11, points = 32, loose = .06, stray = .03
     vec3 P = shapeAll(p);
     if (uTaut > .001) { float t = s, ang = h.x*6.2832, fan = sqrt(h.w)*pow(max(sin(3.14159*t),0.),.8); vec3 ax = normalize(uB-uA+1e-5), u = normalize(cross(ax,vec3(.31,.9,.27))), w = cross(ax,u);
       vec3 q = mix(uA,uB,t) + (u*cos(ang)+w*sin(ang))*fan*uR*mix(.95,.34,uTaut) + (h.xyz-.5)*uR*.07; P = mix(P,q,smoothstep(0.,1.,uTaut)); light = mix(light, mix(.05,.45,h.z*h.z*h.z) + 3.5*pow(abs(2.*t-1.),9.), uTaut); }
+    for (int j=0;j<${MAX_BREAK};j++) { vec4 q = uBreakS[j]; if (q.x <= 0.) continue; float age = uBreak[j].w; vec3 k = uBreak[j].xyz, d = P/uR - k; float r = length(d);
+      P -= normalize(k+1e-5) * uR * q.y * exp(-r*r/.3) * exp(-age*4.) * cos(age*11.);             // the dent, which springs back past its place
+      float w = (r - age*5.5)/.17; light += smoothstep(.02,.45,l) * q.z * exp(-w*w) * exp(-age*2.6); }     // the ring that runs out over the threads
     return vec4(P, light); }
   vec4 threadDash(int id, int layer, vec4 h){
-    if (isLoose(h)) { int b = id % ${MAX_BURST}; float u = uBurst[b].w/mix(.6,1.25,h.z); if (layer > 0 || u >= 1. || uBurstD[b].w <= 0.) return vec4(0); return vec4(.5, .15*uR, .024*uR, smoothstep(0.,.08,u)*(1.-u*u)*1.6); }
+    if (uStill > .985) return vec4(0); float bead = 1.-uStill;
+    if (isLoose(h)) { int b = id % ${MAX_BURST}; float u = uBurst[b].w/mix(.6,1.25,h.z); if (layer > 0 || u >= 1. || uBurstD[b].w <= 0.) return vec4(0); return vec4(.5, .15*uR, .024*uR, smoothstep(0.,.08,u)*(1.-u*u)*1.6*bead); }
     vec4 g = hash4(id*3+layer*7919+11); float l = lenOf(seed(id,h),h), hl = halfLen(l,h), sh = 1.-smoothstep(.04,.42,l);   // sh: 1 = pure dash
     float lit = layer == 0 ? 1. : 0., crowd = smoothstep(.95,1.75,wob(seed(id,h)*.5,.4).y), rider = step(1.-min(uCarry*(.006 + 2.*crowd),.9), hash4(id+91).x*.8+g.x*.2), go0 = fract(h.w*.16 + float(layer)*mix(.035,.055,h.x) + (g.y-.5)*.02 + uFlow*mix(.92,1.08,h.z)), go = uDom > 0. ? go0 : 1.-go0, u = mix(go,.5,smoothstep(.15,.9,sh)), edge = smoothstep(0.,.1,go)*smoothstep(1.,.9,go);
-    if (float(id) >= uShell) lit = 0.; float a = max(lit*sh*(.55 + .5*min(knot(seed(id,h)),3.)), rider*edge*1.05*(1.-sh)); return vec4(u, uR*mix(.1,.135,sh)*mix(.75,1.25,g.x), uR*mix(.0115,.017,sh)*mix(.8,1.2,g.w), a); }
+    if (float(id) >= uShell) lit = 0.; float a = max(lit*sh*(.55 + .5*min(knot(seed(id,h)),3.)), rider*edge*1.05*(1.-sh)); return vec4(u, uR*mix(.1,.135,sh)*mix(.75,1.25,g.x), uR*mix(.0115,.017,sh)*mix(.8,1.2,g.w), a*bead); }
   `;
   return { shape, uniforms };
 }
