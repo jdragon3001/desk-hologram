@@ -1,0 +1,7 @@
+// Small helpers for simulations on the graphics card.
+import * as THREE from 'three';
+const cam = new THREE.Camera(), scene = new THREE.Scene(), quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2)); quad.frustumCulled = false; scene.add(quad);
+export const rt = (w, h, { count = 1, type = THREE.FloatType, linear = false, wrap = THREE.ClampToEdgeWrapping } = {}) => new THREE.WebGLRenderTarget(w, h, { count, type, format: THREE.RGBAFormat, minFilter: linear ? THREE.LinearFilter : THREE.NearestFilter, magFilter: linear ? THREE.LinearFilter : THREE.NearestFilter, wrapS: wrap, wrapT: wrap, depthBuffer: false });
+export const simMat = (frag, uniforms) => new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, blending: THREE.NoBlending, uniforms, vertexShader: 'out vec2 k; void main(){ k=uv; gl_Position=vec4(position.xy,0.,1.); }', fragmentShader: 'precision highp float; precision highp int; precision highp sampler2D; in vec2 k;\n' + frag });
+export function run(r, mat, target) { const old = r.getRenderTarget(), ac = r.autoClear; r.autoClear = false; quad.material = mat; r.setRenderTarget(target); r.render(scene, cam); r.setRenderTarget(old); r.autoClear = ac; }
+export const swap = (w, h, o) => { const a = [rt(w, h, o), rt(w, h, o)]; let i = 0; return { get read() { return a[i]; }, get write() { return a[1 - i]; }, flip() { i = 1 - i; }, dispose() { a.forEach(x => x.dispose()); } }; };

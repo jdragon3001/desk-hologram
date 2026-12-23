@@ -19,7 +19,7 @@ export default {
     const change = k => { if (out) return; out = 1; next = idx + k; };
     return { object: root, emitters: em,
       update(ctx, B) {
-        const dt = Math.min(ctx.dt, 1 / 30), n = at.length, heat = .35 + 1.4 * B.energy; if (out) { out -= dt * 4; if (out <= 0) { out = 0; load(next); ctx.sound.play('chime', { gain: .3, pitch: 1 + (idx % 5) * .12, pos: B.pos, id: 'molecule' }); } } const G = out ? out * out : Math.max(0, grow.to(1, dt));
+        const dt = Math.min(ctx.dt, 1 / 30), heat = .35 + 1.4 * B.energy; if (out) { out -= dt * 4; if (out <= 0) { out = 0; load(next); ctx.sound.play('chime', { gain: .3, pitch: 1 + (idx % 5) * .12, pos: B.pos, id: 'molecule' }); } } const n = at.length, G = out ? out * out : Math.max(0, grow.to(1, dt));
         const pin = B.held?.mode === 'pinch' ? B.held.hands[0] : B.touches.find(t => t.hand?.pinch?.strength > .75)?.hand; if (pin?.pinch?.pos) { B.toLocal(pin.pinch.pos, a); if (!grab) { let q = null, bd = .03; for (const o of at) { const e = o.p.distanceTo(a) - o.r; if (e < bd) { bd = e; q = o; } } if (q) { grab = q; ctx.sound.play('pluck', { gain: .4, pitch: 1.2, pos: B.pos, id: 'molecule' }); } } } else grab = null;
         for (let sub = 0; sub < 3; sub++) { const h = dt / 3; for (const o of at) { d.copy(o.h).sub(o.p); o.v.addScaledVector(d, 95 * h); o.v.x += Math.sin(ctx.t * 17 + o.s * 9) * heat * h * .11; o.v.y += Math.sin(ctx.t * 19 + o.s * 5) * heat * h * .11; o.v.z += Math.sin(ctx.t * 23 + o.s * 3) * heat * h * .11;
             for (const t of B.touches) { if (o === grab) continue; d.copy(o.p).sub(t.p); const e = d.length() - o.r - t.r; if (e < 0) { o.v.addScaledVector(d.normalize(), -e * 900 * h); o.g = 1; } else if (e < .02) o.g = Math.max(o.g, (1 - e / .02) * .6); }

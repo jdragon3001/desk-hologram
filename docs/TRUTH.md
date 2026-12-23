@@ -4,7 +4,7 @@ Blender 5.3 Cycles. People: MakeHuman CC0 mesh, skins and clothes. Rooms and pro
 ## Shared rules
 - `truth.json` beside every picture or clip. Space is the app's (docs/CONTRACTS.md): metres, right-handed, y up along gravity, the (first) camera at the origin looking to -Z, turned only by pitch and roll. **Not mirrored**: open with `&clip=/media/truth/touch/<name>/clip.mp4` and no `mirror`.
 - `camera`: `w h fx fy cx cy fovY` (pixels, vertical degrees), `pos`, `quat` xyzw = three.js camera. Pixel u = cx + fx·x/-z, v = cy - fy·y/-z in camera space; pixel centres are at +0.5.
-- Depth: little-endian uint16 **millimetres along the camera's -Z** (not along the ray), top row first, 0 = nothing, one exact ray per pixel centre, no blur. Clips: frame after frame.
+- Depth: little-endian uint16 **millimetres along the camera's -Z** (not along the ray), top row first, 0 = nothing, one exact ray per pixel centre, no blur. Clips: frame after frame, only every `depth.every`-th frame (0, every, 2·every …; 1 if the field is missing; the mask has the same steps).
 - Mask: uint8, 0 room, 1 hand (wrist to tips), 2 other skin, 3 clothes, 4 hair or eyes.
 - `room`: `desk {y, center, polygon}`, `floorY`, `walls [{point, normal}]`, `lights [{kind, pos|dir, watts, color}]` (`dir` points to the light).
 - `exposure`, `noise {a, b, blur, black}`: picture = sRGB(shoulder(x)), x = linear·exposure after a lens blur of `blur` px, plus grain with variance a + b·x (linear), lifted by `black`. shoulder(x) = x below .7, else .7 + .3(1 - exp(-(x - .7)/.3)).

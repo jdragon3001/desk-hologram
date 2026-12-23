@@ -41,7 +41,7 @@ def _type(r):
 clip('t12-typing-desk', 'night', 6, desk((-.03, .0, .20), .075, cam=(.10, -.345, .52), look=(-.02, -.03, .06), sh=(-.03, -.52, .36)), dict(sex='female', skin='old_caucasian_female', clothes='female_elegantsuit01', hair='bob02', hsv=(.55, .7, 1.1)), _type)
 
 if __name__ == '__main__':
-    a = sys.argv[sys.argv.index('--') + 1:]; name, mode = a[0], a[1]; spp = int(a[2]) if len(a) > 2 else 32; c = CL[name]; v = c['view']; W, H, FPS = 1280, 720, 30; NF = round(c['sec'] * FPS); D = f'{C.ROOT}/out/truth/{name}'; os.makedirs(D, exist_ok=True)
+    a = sys.argv[sys.argv.index('--') + 1:]; name, mode = a[0], a[1]; spp = int(a[2]) if len(a) > 2 else 32; c = CL[name]; v = c['view']; EV = c.get('every', 1 if name[:3] == 't01' else 2); W, H, FPS = 1280, 720, 30; NF = round(c['sec'] * FPS); D = f'{C.ROOT}/out/truth/{name}'; os.makedirs(D, exist_ok=True)
     S = C.start(W, H, spp); info = R.build(c['room']); cam = C.camera(v['cam'], v.get('look'), v['fov'], math.radians(v.get('yaw', 0)), math.radians(v.get('pitch', 0))); bpy.context.view_layer.update(); F = C.Frame(cam)
     close = 'desk' in name or v['r'] < .06; h = Human('p', **c['human'], sub=2 if close else 1, clothsub=1 if close else 0); Y = rot((0, 0, 1), math.radians(v['yawp'])); mid = (h.rest['upperarm01.L']['head'] + h.rest['upperarm01.R']['head']) / 2; h.place(np.array(v['sh']) - Y @ mid, math.radians(v['yawp']))
     ctr = np.array(v['c'], float); r = v['r']; to_dir = lambda d: Y @ np.array([-d[0], -d[2], d[1]]); to = lambda p: ctr + to_dir(p); s = c['script'](r); holds = s.pop('holds', []); fl = s.pop('flick', None)      # person: right=-x, up=z, forward=-y
@@ -60,39 +60,44 @@ if __name__ == '__main__':
         n = int(a[4]) if len(a) > 4 else 8
         for k in range(n): f = round((k + .5) * NF / n) + 1; S.frame_set(f); S.render.filepath = f'/tmp/dh/pv/{name}_{k:02d}.png'; bpy.ops.render.render(write_still=True)
         sys.exit()
-    # ---- truth
-    centre = np.repeat(ctr[None], NF + 1, 0); held = np.zeros(NF + 1, bool)
-    for e in holds:          # while held the ball rides with the hand
-        i0, i1 = math.ceil(e['begin'] * FPS), math.floor(e['end'] * FPS); q = 'R' if 'R' in tr else 'L'
-        ref = lambda i: (truth['R'][i]['pads'][:2].mean(0) + truth['L'][i]['pads'][:2].mean(0)) / 2 if e['mode'] == 'two' else truth[q][i]['pads'][:2].mean(0) if e['mode'] == 'pinch' else truth[q][i]['palm']
-        off = centre[i0] - ref(i0)
-        for i in range(i0, min(i1, NF) + 1): centre[i] = ref(i) + off; held[i] = True
-        if i1 < NF:
-            vel = (centre[i1] - centre[i1 - 3]) / 3 if e.get('throw') else np.zeros(3)
-            for i in range(i1 + 1, NF + 1): centre[i] = centre[i1] + vel * (i - i1) if e.get('throw') else centre[i1]
-        e['side'] = 'both' if e['mode'] == 'two' else dict(R='right', L='left')[q]
-    body = h.body; body.modifiers['sub'].levels = 1; [setattr(o, 'hide_viewport', True) for o in bpy.data.objects if o.type == 'MESH' and o != body]; used = np.array(body['used']); inv = -np.ones(19158, int); inv[used] = np.arange(len(used)); gaps = {q: np.zeros((NF + 1, 6)) for q in tr}
-    for f in range(NF + 1):
-        S.frame_set(f + 1); ev = body.evaluated_get(bpy.context.evaluated_depsgraph_get()); co = np.zeros(len(ev.data.vertices) * 3, np.float32); ev.data.vertices.foreach_get('co', co); co = co.reshape(-1, 3)[:len(used)]; Mw = np.array(ev.matrix_world); co = co @ Mw[:3, :3].T + Mw[:3, 3]
+    # ---- truth (kept from an earlier turn when the hands are the same)
+    try: old = json.load(open(D + '/truth.json')); same = all(np.abs(np.array(old['hands'][dict(R='right', L='left')[q]]['joints']) - np.array([F.p(truth[q][f]['joints']) for f in range(NF)])).max() < 2e-5 for q in tr) and old['ball']['radius'] == r
+    except Exception: same = False
+    if not same:
+        for x in ('t', 'b'): os.path.isdir(f'{D}/{x}') and [os.remove(f'{D}/{x}/{y}') for y in os.listdir(f'{D}/{x}')]
+        centre = np.repeat(ctr[None], NF + 1, 0); held = np.zeros(NF + 1, bool)
+        for e in holds:          # while held the ball rides with the hand
+            i0, i1 = math.ceil(e['begin'] * FPS), math.floor(e['end'] * FPS); q = 'R' if 'R' in tr else 'L'
+            ref = lambda i: (truth['R'][i]['pads'][:2].mean(0) + truth['L'][i]['pads'][:2].mean(0)) / 2 if e['mode'] == 'two' else truth[q][i]['pads'][:2].mean(0) if e['mode'] == 'pinch' else truth[q][i]['palm']
+            off = centre[i0] - ref(i0)
+            for i in range(i0, min(i1, NF) + 1): centre[i] = ref(i) + off; held[i] = True
+            if i1 < NF:
+                vel = (centre[i1] - centre[i1 - 3]) / 3 if e.get('throw') else np.zeros(3)
+                for i in range(i1 + 1, NF + 1): centre[i] = centre[i1] + vel * (i - i1) if e.get('throw') else centre[i1]
+            e['side'] = 'both' if e['mode'] == 'two' else dict(R='right', L='left')[q]
+        body = h.body; body.modifiers['sub'].levels = 1; [setattr(o, 'hide_viewport', True) for o in bpy.data.objects if o.type == 'MESH' and o != body]; used = np.array(body['used']); inv = -np.ones(19158, int); inv[used] = np.arange(len(used)); gaps = {q: np.zeros((NF + 1, 6)) for q in tr}
+        for f in range(NF + 1):
+            S.frame_set(f + 1); ev = body.evaluated_get(bpy.context.evaluated_depsgraph_get()); co = np.zeros(len(ev.data.vertices) * 3, np.float32); ev.data.vertices.foreach_get('co', co); co = co.reshape(-1, 3)[:len(used)]; Mw = np.array(ev.matrix_world); co = co @ Mw[:3, :3].T + Mw[:3, 3]
+            for q in tr:
+                ix, part = h.contact[q]; d = np.linalg.norm(co[inv[ix]] - centre[f], axis=1) - r
+                for k in range(6): gaps[q][f, k] = d[part == k].min()
+        ev_ = []
         for q in tr:
-            ix, part = h.contact[q]; d = np.linalg.norm(co[inv[ix]] - centre[f], axis=1) - r
-            for k in range(6): gaps[q][f, k] = d[part == k].min()
-    ev_ = []
-    for q in tr:
-        for k in range(6):
-            g = gaps[q][:, k]
-            for f in range(1, NF + 1):
-                for sgn, nm in ((1, 'begin'), (-1, 'end')):
-                    if g[f - 1] * sgn > 0 >= g[f] * sgn: u = g[f - 1] / (g[f - 1] - g[f]); ev_.append(dict(type=nm, hand=dict(R='right', L='left')[q], part=k, t=round((f - 1 + u) / FPS, 4), held=bool(held[f])))
-    pos, quat = F.cam(cam.matrix_world); from human import base
-    size = {q: float(np.linalg.norm(truth[q][0]['joints'][0] - truth[q][0]['joints'][9])) for q in tr}
-    J = dict(name=name, fps=FPS, frames=NF, set='touch', room=C.room_truth(info, F), camera=dict(**C.intrinsics(cam, W, H), pos=pos, quat=quat, static=True, mirrored=False), depth=dict(file='depth.bin', w=640, h=360, type='uint16', unit='mm'), mask=dict(file='mask.bin', w=640, h=360, type='uint8', values={'0': 'room', '1': 'hand', '2': 'other skin', '3': 'clothes', '4': 'hair or eyes'}),
-        person={k: v_ for k, v_ in c['human'].items()}, handLength={dict(R='right', L='left')[q]: round(x, 5) for q, x in size.items()}, shutter=c.get('blur', .4) / FPS, exposure=info['exposure'],
-        ball=dict(radius=r, home=C.rnd(F.p(ctr)), centre=C.rnd(F.p(centre[:NF]))), hands={dict(R='right', L='left')[q]: dict(joints=C.rnd([F.p(truth[q][f]['joints']) for f in range(NF)]), palm=dict(pos=C.rnd([F.p(truth[q][f]['palm']) for f in range(NF)]), normal=C.rnd([F.d(truth[q][f]['n']) for f in range(NF)])), gap=C.rnd(gaps[q][:NF])) for q in tr},
-        contacts=sorted(ev_, key=lambda e: e['t']), holds=[{**e, **({'throw': C.rnd(F.d(to_dir(e['throw'])))} if 'throw' in e else {})} for e in holds], **({'flick': fl} if fl else {}))
-    json.dump(J, open(D + '/truth.json', 'w')); print('contacts', [(e['type'], e['part'], e['t']) for e in J['contacts'] if e['type'] == 'begin'][:12])
+            for k in range(6):
+                g = gaps[q][:, k]
+                for f in range(1, NF + 1):
+                    for sgn, nm in ((1, 'begin'), (-1, 'end')):
+                        if g[f - 1] * sgn > 0 >= g[f] * sgn: u = g[f - 1] / (g[f - 1] - g[f]); ev_.append(dict(type=nm, hand=dict(R='right', L='left')[q], part=k, t=round((f - 1 + u) / FPS, 4), held=bool(held[f])))
+        pos, quat = F.cam(cam.matrix_world); from human import base
+        size = {q: float(np.linalg.norm(truth[q][0]['joints'][0] - truth[q][0]['joints'][9])) for q in tr}
+        J = dict(name=name, fps=FPS, frames=NF, set='touch', room=C.room_truth(info, F), camera=dict(**C.intrinsics(cam, W, H), pos=pos, quat=quat, static=True, mirrored=False), depth=dict(file='depth.bin', w=640, h=360, type='uint16', unit='mm', every=EV), mask=dict(every=EV, file='mask.bin', w=640, h=360, type='uint8', values={'0': 'room', '1': 'hand', '2': 'other skin', '3': 'clothes', '4': 'hair or eyes'}),
+            person={k: v_ for k, v_ in c['human'].items()}, handLength={dict(R='right', L='left')[q]: round(x, 5) for q, x in size.items()}, shutter=c.get('blur', .4) / FPS, exposure=info['exposure'],
+            ball=dict(radius=r, home=C.rnd(F.p(ctr)), centre=C.rnd(F.p(centre[:NF]))), hands={dict(R='right', L='left')[q]: dict(joints=C.rnd([F.p(truth[q][f]['joints']) for f in range(NF)]), palm=dict(pos=C.rnd([F.p(truth[q][f]['palm']) for f in range(NF)]), normal=C.rnd([F.d(truth[q][f]['n']) for f in range(NF)])), gap=C.rnd(gaps[q][:NF])) for q in tr},
+            contacts=sorted(ev_, key=lambda e: e['t']), holds=[{**e, **({'throw': C.rnd(F.d(to_dir(e['throw'])))} if 'throw' in e else {})} for e in holds], **({'flick': fl} if fl else {}))
+        json.dump(J, open(D + '/truth.json', 'w')); print('contacts', [(e['type'], e['part'], e['t']) for e in J['contacts'] if e['type'] == 'begin'][:12])
+    print('kept old truth' if same else 'new truth')
     [setattr(o, 'hide_viewport', False) for o in bpy.data.objects if o.type == 'MESH']; body.modifiers['sub'].levels = 0; C.truth_pass(640, 360); os.makedirs(D + '/t', exist_ok=True)
-    for f in range(NF):
+    for f in range(0, NF, EV):
         p = f'{D}/t/{f:04d}.exr'
         if os.path.exists(p): continue
         C.clock()

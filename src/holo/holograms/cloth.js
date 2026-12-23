@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { damp, clamp, GLSL_NOISE } from '../kit/common.js';
 const M = 46, SZ = .235, H = SZ / (M - 1), NV = M * M;
-const VERT = `varying vec3 vN,vV,vT,vP; varying vec2 vU; attribute vec3 tan; void main(){ vU=uv; vP=position; vN=normalize(normalMatrix*normal); vT=normalize(normalMatrix*tan); vec4 mv=modelViewMatrix*vec4(position,1.); vV=normalize(-mv.xyz); gl_Position=projectionMatrix*mv; }`;
+const VERT = `varying vec3 vN,vV,vT,vP; varying vec2 vU; attribute vec3 tng; void main(){ vU=uv; vP=position; vN=normalize(normalMatrix*normal); vT=normalize(normalMatrix*tng); vec4 mv=modelViewMatrix*vec4(position,1.); vV=normalize(-mv.xyz); gl_Position=projectionMatrix*mv; }`;
 const FRAG = `uniform vec3 uKey,uAmb,uDir; uniform float uGlow,uT2; varying vec3 vN,vV,vT,vP; varying vec2 vU;
 ${GLSL_NOISE}
 void main(){ vec3 N=normalize(vN),V=normalize(vV); bool back=dot(N,V)<0.; if(back) N=-N; vec3 T=normalize(vT-N*dot(vT,N)), B=cross(N,T); float th=sin(vU.x*1500.)*sin(vU.y*1500.); float fw=fwidth(vU.x*1500.); th*=1.-smoothstep(.8,2.5,fw); vec3 L=normalize(uDir), H=normalize(L+V);
@@ -15,7 +15,7 @@ export default {
   id: 'cloth', name: 'Silk', family: 'matter', blurb: 'Drapes over your hand', color: 0x7a4bd0, radius: .115, body: 'float', hover: .19,
   create(ctx, body) {
     const g = new THREE.BufferGeometry(), P = new Float32Array(NV * 3), Q = new Float32Array(NV * 3), Nn = new Float32Array(NV * 3), Tn = new Float32Array(NV * 3), uv = new Float32Array(NV * 2), I = []; for (let j = 0; j < M; j++) for (let i = 0; i < M; i++) { const k = j * M + i, x = (i / (M - 1) - .5) * SZ, z = (j / (M - 1) - .5) * SZ; P[k * 3] = Q[k * 3] = x; P[k * 3 + 1] = Q[k * 3 + 1] = .018 * Math.sin(x * 40 + z * 13) + .012 * Math.cos(z * 45); P[k * 3 + 2] = Q[k * 3 + 2] = z; uv[k * 2] = i / (M - 1); uv[k * 2 + 1] = j / (M - 1); if (i < M - 1 && j < M - 1) I.push(k, k + M, k + 1, k + 1, k + M, k + M + 1); }
-    g.setAttribute('position', new THREE.BufferAttribute(P, 3).setUsage(THREE.DynamicDrawUsage)); g.setAttribute('normal', new THREE.BufferAttribute(Nn, 3).setUsage(THREE.DynamicDrawUsage)); g.setAttribute('tan', new THREE.BufferAttribute(Tn, 3).setUsage(THREE.DynamicDrawUsage)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(I);
+    g.setAttribute('position', new THREE.BufferAttribute(P, 3).setUsage(THREE.DynamicDrawUsage)); g.setAttribute('normal', new THREE.BufferAttribute(Nn, 3).setUsage(THREE.DynamicDrawUsage)); g.setAttribute('tng', new THREE.BufferAttribute(Tn, 3).setUsage(THREE.DynamicDrawUsage)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(I);
     const u = { uKey: { value: new THREE.Color(.7, .6, .5) }, uAmb: { value: new THREE.Color(.2, .2, .25) }, uDir: { value: new THREE.Vector3(.4, .8, .45) }, uGlow: { value: 1 }, uT2: { value: 0 } }, mat = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, uniforms: u, side: THREE.DoubleSide }), mesh = new THREE.Mesh(g, mat); mesh.frustumCulled = false;
     const con = []; const add = (a, b, s) => con.push(a, b, s); for (let j = 0; j < M; j++) for (let i = 0; i < M; i++) { const k = j * M + i; if (i < M - 1) add(k, k + 1, 0); if (j < M - 1) add(k, k + M, 0); if (i < M - 1 && j < M - 1) { add(k, k + M + 1, 1); add(k + 1, k + M, 1); } if (i < M - 3) add(k, k + 3, 2); if (j < M - 3) add(k, k + 3 * M, 2); } const Cn = Int32Array.from(con), RL = [H, H * Math.SQRT2, H * 3], KS = [.95, .45, .10], NC = Cn.length / 3;
     const t1 = new THREE.Vector3(), t2 = new THREE.Vector3(), wind = new THREE.Vector3(), lastV = new THREE.Vector3(), pinched = new Map(); let gust = 0, gy = 0, drape = 0; const gd = new THREE.Vector3(0, 1, 0);
@@ -38,7 +38,7 @@ export default {
         // two hands: each takes hold of the silk at its own point
         if (B.stretch.amount > .01) { for (const [n, p] of [['a', B.stretch.a], ['b', B.stretch.b]]) { let h = pinched.get(n); if (!h) { const [k] = near(p); pinched.set(n, h = { k, p: p.clone() }); } h.p.lerp(p, 1 - Math.exp(-30 * dt)); } } else { pinched.delete('a'); pinched.delete('b'); }
         if (B.held?.mode === 'pinch' && B.stretch.amount <= .01) { const t = B.touches.find(t => t.finger === 1) || B.touches[0]; if (t) { let h = pinched.get('p'); if (!h) { const [k, d] = near(t.p); if (d < .04) pinched.set('p', h = { k, p: t.p.clone() }); } if (h) h.p.lerp(t.p, 1 - Math.exp(-30 * dt)); } } else pinched.delete('p');
-        const n = inited ? 2 : 30; inited = 1; for (let i = 0; i < n; i++) sub(dt / 2, T + i * dt / 2, B, F, nf); normals(); g.attributes.position.needsUpdate = g.attributes.normal.needsUpdate = g.attributes.tan.needsUpdate = true; },
+        const n = inited ? 2 : 30; inited = 1; for (let i = 0; i < n; i++) sub(dt / 2, T + i * dt / 2, B, F, nf); normals(); g.attributes.position.needsUpdate = g.attributes.normal.needsUpdate = g.attributes.tng.needsUpdate = true; },
       poke(t) { if (t) { t1.copy(t.p).negate().normalize(); puff(t1, 2.5); } }, clap() { puff(t1.set(0, 1, 0), 14); }, wave(d) { puff(d?.isVector3 ? t1.copy(d).normalize() : t1.set(1, .3, 0), 9); }, snap() { puff(t1.set(0, 1, 0), 6); }, beat(k) { puff(t1.set(0, 1, 0), k * 4); }, bounce(h) { puff(t1.set(0, 1, 0), h * 8); }, throw() {},
       dispose() { g.dispose(); mat.dispose(); } };
   },

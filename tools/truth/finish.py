@@ -24,7 +24,7 @@ def touch(name):
     for f in range(n): enc.stdin.write((webcam(rgb(f'{d}/b/{f:04d}.exr'), J['exposure'], rng, **noise) * 255 + rng.uniform(0, 1, (720, 1280, 1))).clip(0, 255).astype(np.uint8).tobytes())
     enc.stdin.close(); assert enc.wait() == 0; os.replace(o + '/clip.part.mp4', o + '/clip.mp4')
     with open(o + '/depth.bin', 'wb') as Z, open(o + '/mask.bin', 'wb') as K:
-        for f in range(n): z, k = depth_mask(f'{d}/t/{f:04d}.exr'); Z.write(z.tobytes()); K.write(k.tobytes())
+        for f in range(0, n, J['depth'].get('every', 1)): z, k = depth_mask(f'{d}/t/{f:04d}.exr'); Z.write(z.tobytes()); K.write(k.tobytes())
     J['noise'] = noise; J['clip'] = 'clip.mp4'; json.dump(J, open(o + '/truth.json', 'w')); print('published', name)
 def layer(c, *names): return next(v for k, v in c.items() if any(n in k for n in names))
 def save_exr(p, x):
@@ -92,7 +92,7 @@ def check(name, sheet=True):
             c, z = project(J, J['ball']['centre'][f]); cv2.circle(v, tuple(int(x) for x in c), int(J['camera']['fx'] * J['ball']['radius'] / z), (255, 160, 0), 1); tiles.append(cv2.resize(v, (640, 360)))
     for q in T:
         e = np.array(E[q]) if E[q] else np.zeros((0, 22, 2)); er = np.linalg.norm(e[:, :21], axis=2); px = er * e[:, 21:, 0] if len(e) else er
-        vis = [np.mean([Wd[f][int(np.clip(T[q][f][j][1] / 2, 0, 359)), int(np.clip(T[q][f][j][0] / 2, 0, 639))] / 1000 - Dz[q][f][j] for f in range(J['frames'])]) for j in (8, 9)]
+        vis = [np.mean([Wd[f // J['depth'].get('every', 1)][int(np.clip(T[q][f][j][1] / 2, 0, 359)), int(np.clip(T[q][f][j][0] / 2, 0, 639))] / 1000 - Dz[q][f][j] for f in range(J['frames'])]) for j in (8, 9)]
         print(f"{name} {q}: found {np.sum(seen[q])}/{want[q]} in-view frames; median 2D gap to truth {np.median(px) if len(px) else -1:.1f} px, tips {np.median(px[:, [4, 8, 12, 16, 20]]) if len(px) else -1:.1f} px; per joint %palm {np.round(np.median(er, 0) * 100).astype(int).tolist() if len(er) else ''}")
     n = len(tiles) // 3 * 3; cv2.imwrite(f'{RAW}/{name}-check.jpg', np.vstack([np.hstack(tiles[i:i + 3]) for i in range(0, n, 3)]))
 if __name__ == '__main__':

@@ -1,0 +1,8 @@
+cup_batch-1_14
+cup_batch-35_33
+cup_batch-32_2
+laptop_batch-0_6
+laptop_batch-37_31
+laptop_batch-35_8
+chair_batch-10_39
+book_batch-10_30
