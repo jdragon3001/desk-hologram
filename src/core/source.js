@@ -24,15 +24,17 @@ export async function createSource(ctx) {
   }
   const ready = () => new Promise((ok, no) => { if (video.readyState >= 2) ok(); else { video.addEventListener('loadeddata', ok, { once: true }); video.addEventListener('error', () => no(new Error('This video cannot be played.')), { once: true }); } });
   const drop = () => { stream?.getTracks().forEach(t => t.stop()); stream = null; };
-  src.openCamera = async deviceId => { cap = 1280;
+  let turn = 0; // asked for twice at once: only the last one counts, the others are switched off again
+  src.openCamera = async deviceId => { cap = 1280; const my = ++turn;
     drop(); src.error = null;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { deviceId: deviceId ? { exact: deviceId } : undefined, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60, min: 24 } } })
+      const got = await navigator.mediaDevices.getUserMedia({ audio: false, video: { deviceId: deviceId ? { exact: deviceId } : undefined, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60, min: 24 } } })
         .catch(e => { if (e.name === 'OverconstrainedError') return navigator.mediaDevices.getUserMedia({ video: true }); throw e; });
-      video.removeAttribute('src'); video.srcObject = stream; await video.play(); await ready();
-      const track = stream.getVideoTracks()[0]; src.label = track.label; track.addEventListener('ended', () => { src.error = 'ended'; bus.emit('source-lost', src); });
+      if (my !== turn) { got.getTracks().forEach(t => t.stop()); return; }
+      stream = got; video.removeAttribute('src'); video.srcObject = stream; await video.play(); await ready();
+      if (my !== turn) return; const track = got.getVideoTracks()[0]; src.label = track.label; track.addEventListener('ended', () => { if (stream !== got) return; src.error = 'ended'; bus.emit('source-lost', src); });
       src.kind = 'camera'; src.mirror = settings.mirror ?? true; size(); arm(); bus.emit('source', src);
-    } catch (e) { src.kind = 'none'; src.error = e.name || String(e); bus.emit('source-error', src); }
+    } catch (e) { if (my !== turn) return; src.kind = 'none'; src.error = e.name || String(e); bus.emit('source-error', src); }
   };
   src.openClip = async (url, { mirror = false, play = true, max = 1280 } = {}) => { cap = max;
     drop(); src.error = null; src.exact = undefined; video.srcObject = null; video.src = url;
