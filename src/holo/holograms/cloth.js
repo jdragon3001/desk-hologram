@@ -10,7 +10,7 @@ void main(){ vec3 N=normalize(vN),V=normalize(vV); bool back=dot(N,V)<0.; if(bac
  // silk: a long soft streak across the threads, a tight one along them, light bleeding through
  float th1=dot(T,H),bh=dot(B,H),nh=max(dot(N,H),0.); float s1=exp(-(th1*th1/.020+bh*bh/.30)/max(nh*nh,.02)), s2=exp(-(th1*th1/.30+bh*bh/.05)/max(nh*nh,.02)); float nl=dot(N,L), dif=clamp(nl*.5+.5,0.,1.); dif*=dif; float thr=pow(clamp(dot(V,-L)*.5+.5,0.,1.),2.)*(1.-abs(nl)); float nv=max(dot(N,V),0.);
  vec3 a=mix(vec3(.055,.10,.62),vec3(.60,.05,.36),smoothstep(.1,.95,nv+.12*gnoise(vec3(vU*5.,2.)))); if(back) a=mix(vec3(1.,.42,.12),vec3(.92,.16,.20),nv); float hem=smoothstep(.985,.992,max(abs(vU.x*2.-1.),abs(vU.y*2.-1.))); a=mix(a,vec3(1.,.70,.32),hem);
- vec3 c=a*(dif*(uKey*.8+.34)+uAmb*.8+thr*(uKey+.3)*.45); vec3 sp=mix(vec3(1.,.75,.85),vec3(.65,.80,1.),nv); c+=sp*(uKey*.6+.40)*(s1*.85+s2*.22)*(1.+.25*th); float fr=pow(1.-nv,4.); c+=mix(vec3(.4,.6,1.),vec3(1.,.5,.7),vU.y)*fr*.45; c*=(1.+.10*th)*uGlow; gl_FragColor=vec4(c,1.); }`;
+ vec3 c=a*(dif*(uKey*.75+.13)+uAmb*.7+thr*(uKey+.12)*.40); vec3 sp=mix(vec3(1.,.75,.85),vec3(.65,.80,1.),nv); c+=sp*(uKey*.55+.20)*(s1*.85+s2*.22)*(1.+.25*th); float fr=pow(1.-nv,4.); c+=mix(vec3(.4,.6,1.),vec3(1.,.5,.7),vU.y)*fr*.22; c*=(1.+.10*th)*uGlow; gl_FragColor=vec4(c,1.); }`;
 export default {
   id: 'cloth', name: 'Silk', family: 'matter', blurb: 'Drapes over your hand', color: 0x7a4bd0, radius: .115, body: 'float', hover: .19,
   create(ctx, body) {

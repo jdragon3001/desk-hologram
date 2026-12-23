@@ -75,7 +75,7 @@ export function createHost(ctx) {
     }
     // facing: turn toward what it is looking at, keep any spin the hand gave it
     const w = b.angVel.length(); if (w > .01) { b.quat.premultiply(_q.setFromAxisAngle(_b.copy(b.angVel).divideScalar(w), w * dt)); b.angVel.multiplyScalar(Math.exp(-(w > 1 ? .7 : 1.6) * dt)); }
-    if (!b.held && w < 1) { _c.copy(b.attention ?? ctx.camera.position).sub(b.pos); _c.y *= .5; if (_c.lengthSq() > 1e-6) { _m.lookAt(_c, _a.set(0, 0, 0), UP); b.quat.slerp(_q2.setFromRotationMatrix(_m), 1 - Math.exp(-1.6 * dt * (1 - w))); } }
+    if (!b.held && w < 1) { _c.copy(ctx.camera.position).sub(b.pos); if (b.attention) { _b.copy(b.attention).sub(b.pos); if (b.def.family === 'creature') _c.copy(_b); else _c.normalize().addScaledVector(_b.normalize(), .16); } _c.y *= .5; if (_c.lengthSq() > 1e-6) { _m.lookAt(_c, _a.set(0, 0, 0), UP); b.quat.slerp(_q2.setFromRotationMatrix(_m), 1 - Math.exp(-1.6 * dt * (1 - w))); } }
   }
   function bounce(b, r, desk) {
     const e = .72, cam = ctx.camera; let hit = 0;
