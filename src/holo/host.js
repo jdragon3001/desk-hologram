@@ -17,6 +17,8 @@ export function createHost(ctx) {
   host.setKind = (b, id) => { if (!host.kinds[id] || b.bodyKind === id) return; b.kindState?.dispose?.(); b.kindState = null; b.bodyKind = id; b.vel.set(0, 0, 0); b.free = 0; };
   /** put a body somewhere: 'desk' (over the table), 'air' (in front of you), 'palm' (comes to your open hand) */
   host.place = (b, mode) => { b.place = mode; b.free = 0; if (mode === 'air') { b.home = V().set(0, -.02, -.55).applyMatrix4(ctx.camera.matrixWorld); } else b.home = null; if (mode === 'palm') { const h = ctx.hands?.list?.find(h => h.present && !h.mouse); if (h) b.calling = { hand: h, t: 6 }; } };
+  /** bring it home, whatever it is made of: heavy things are lifted back over the desk, floating ones drift */
+  host.recall = b => { b.free = 0; b.vel.set(0, 0, 0); b.angVel.set(0, 0, 0); b.calling = null; b.away = 0; if (b.bodyKind === 'float') return; b.kindState?.dispose?.(); b.kindState = null; host.home(b, b.pos); b.quat.identity(); b.appear = .25; };
   host.add = async (id, opt = {}) => {
     const def = await get(id);
     const b = { id: nid++, type: id, def, seed: Math.random() * 100, pos: V(), quat: Q(), vel: V(), angVel: V(), scale: opt.scale ?? 1, baseRadius: def.radius ?? .1, hover: opt.hover ?? def.hover ?? .16,
@@ -38,7 +40,7 @@ export function createHost(ctx) {
   host.start = async id => { let b; try { b = await host.add(id); } catch (e) { console.error(e); ctx.errors.push(`start ${id}: ${e.message}`); b = await host.add('thread'); } host.focus = b; return b; };
   // swap the hologram in place: the old one shrinks away while the new one arrives
   let swapping = 0;
-  host.swap = async (id, opt = {}) => { const my = ++swapping, old = host.focus, b = await host.add(id, { slot: old?.slot, home: old?.home, ...opt, pos: old?.pos.clone() }); if (my !== swapping) { host.remove(b, true); return host.focus; } if (old) host.remove(old); host.focus = b; ctx.settings.holo = id; ctx.saveSettings(); ctx.bus.emit('swapped', b); return b; };
+  host.swap = async (id, opt = {}) => { const my = ++swapping, old = host.focus, b = await host.add(id, { slot: old?.slot, home: old?.home, ...opt, pos: old?.pos.clone() }); if (my !== swapping) { host.remove(b, true); return host.focus; } if (old) host.remove(old); host.focus = b; if (!/^file-/.test(id)) { ctx.settings.holo = id; ctx.saveSettings(); } ctx.bus.emit('swapped', b); return b; };
   // events from the touch engine: ctx.bus.emit('touch', {type, body, ...})
   ctx.bus.on('touch', e => {
     const b = e.body; host.lastActive = ctx.t; if (!b) return; const m = b.mood; b.calm = 0;
@@ -99,6 +101,7 @@ export function createHost(ctx) {
       moods(b, dt); if (ctx.audio.clap) ctx.bus.emit('touch', { type: 'clap', body: b }); if (ctx.audio.on && ctx.audio.beat > .95) call(b, 'beat', ctx.audio.beat);
       try { (kinds[b.bodyKind] ?? kinds.float).step(b, dt, ctx); } catch (e) { report(b, 'body', e); }
       if (!Number.isFinite(b.pos.x + b.pos.y + b.pos.z + b.quat.w)) { host.home(b, b.pos); b.vel.set(0, 0, 0); b.angVel.set(0, 0, 0); b.quat.identity(); }
+      if (b.bodyKind !== 'float' && !b.held) { _b.copy(b.pos).applyMatrix4(ctx.camera.matrixWorldInverse); const z = -_b.z, h = Math.tan(ctx.camera.fov * Math.PI / 360) * z; b.away = z > 1.25 || z < .2 || Math.abs(_b.x) > h * ctx.camera.aspect * .97 || Math.abs(_b.y) > h ? (b.away ?? 0) + dt : 0; if (b.away > 4) host.recall(b); } // out of reach: it comes back by itself
       b.group.position.copy(b.pos); b.group.quaternion.copy(b.quat); b.group.scale.setScalar(Math.max(1e-4, b.scale * b.appear)); b.group.updateMatrixWorld(true);
       try { host.motions?.apply?.(b, dt, ctx); const cam = ctx.camera; if (ctx.viewCamera) ctx.camera = ctx.viewCamera; try { b.inst.update?.(ctx, b); host.looks?.apply?.(b, dt, ctx); } finally { ctx.camera = cam; } } catch (e) { report(b, 'update', e); }
     }

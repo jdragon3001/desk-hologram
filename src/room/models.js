@@ -19,10 +19,12 @@ export async function load(id, long) {
 export function sizeFor(m, w, h) { if (m.size) return m.size; const k = m.long / Math.max(w, h); return [Math.round(w * k / 14) * 14, Math.round(h * k / 14) * 14]; }
 let cv = null, g = null, f = null;
 // src: anything drawable. Fixed-shape models get the picture letterboxed (grey bars), and the bars are cut off again.
-export async function run(m, src, w, h, { fov, flip = false } = {}) {
+export async function run(m, src, w, h, { fov, flip = false, pad = 'grey' } = {}) {
   const [W, H] = sizeFor(m, w, h); if (!cv || cv.width !== W || cv.height !== H) { cv = new OffscreenCanvas(W, H); g = cv.getContext('2d', { willReadFrequently: true }); f = new Float32Array(W * H * 3); }
-  let iw = W, ih = H, x0 = 0, y0 = 0; if (m.size) { const k = Math.min(W / w, H / h); iw = Math.round(w * k); ih = Math.round(h * k); x0 = (W - iw) >> 1; y0 = (H - ih) >> 1; g.fillStyle = '#777'; g.fillRect(0, 0, W, H); }
-  g.imageSmoothingQuality = 'high'; g.setTransform(flip ? -1 : 1, 0, 0, 1, flip ? W : 0, 0); g.drawImage(src, x0, y0, iw, ih); g.setTransform(1, 0, 0, 1, 0, 0);
+  let iw = W, ih = H, x0 = 0, y0 = 0; if (m.size) { const k = Math.min(W / w, H / h); iw = Math.round(w * k); ih = Math.round(h * k); x0 = (W - iw) >> 1; y0 = (H - ih) >> 1; g.fillStyle = pad === 'black' ? '#000' : pad === 'white' ? '#fff' : '#777'; g.fillRect(0, 0, W, H); }
+  g.imageSmoothingQuality = 'high'; g.setTransform(flip ? -1 : 1, 0, 0, 1, flip ? W : 0, 0); g.drawImage(src, x0, y0, iw, ih);
+  if (pad === 'mirror') { if (y0) for (const e of [y0, y0 + ih]) { g.save(); g.translate(0, 2 * e); g.scale(1, -1); g.drawImage(src, x0, y0, iw, ih); g.restore(); } g.drawImage(src, x0, y0, iw, ih); }
+  g.setTransform(1, 0, 0, 1, 0, 0);
   const px = g.getImageData(0, 0, W, H).data, n = W * H, [M, S] = m.norm, L = [0, 1, 2].map(c => { const t = new Float32Array(256); for (let i = 0; i < 256; i++) t[i] = (i / 255 - M[c]) / S[c]; return t; });
   for (let i = 0, j = 0; i < n; i++, j += 4) { f[i] = L[0][px[j]]; f[n + i] = L[1][px[j + 1]]; f[2 * n + i] = L[2][px[j + 2]]; }
   const feeds = { [m.name]: new ort.Tensor('float32', f, m.rank === 5 ? [1, 1, 3, H, W] : [1, 3, H, W]) }; if (m.focal) feeds.f_px = new ort.Tensor('float32', Float32Array.of(ih / 2 / Math.tan((fov ?? 55) * Math.PI / 360)), [1]);

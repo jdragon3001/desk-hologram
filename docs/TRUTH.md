@@ -36,3 +36,9 @@ MediaPipe = tools/truth/finish.py check: frames where the full hand model (video
 | Clip | Content | MediaPipe |
 |---|---|---|
 | touch/t01-poke-laptop | 6 s, daylight, right index pokes 3 times (first touch 1.021, 2.911, 4.857 s; 2.3, 3.8 and 0.8 cm deep), ball radius .085 at .48 m | 176/180, tips 4.4 px |
+
+| Room | Content | planecheck (desk height from depth) |
+|---|---|---|
+| rooms/daylight-desk | sunny desk seen from above, one sun and shadow edge across the wood | median 0.01 mm, spread 1.31 mm, desk 56% of picture |
+| rooms/daylight-laptop | webcam view over the desk to sofa, shelf and plant; no person | -0.01 mm, 1.32 mm, 13% |
+| rooms/daylight-side | along the desk, wall close on the left | 0.02 mm, 1.97 mm, 21% |
