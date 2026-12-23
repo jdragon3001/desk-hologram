@@ -17,6 +17,12 @@ class Fail(Exception): pass
 
 def say(stage, p, msg): print(json.dumps(dict(stage=stage, progress=round(p, 3), message=msg)), flush=True); LOG[stage] = round(time.time() - T0, 1)
 def note(*a): print(f'[{time.time() - T0:6.1f} cpu {time.process_time():6.1f}]', *a, file=sys.stderr, flush=True)
+DEFER = None                                      # test mode, solve.py --defer: network work is left on disk for learned.py, so each part queues on its own
+def memo(name, f):
+    if not DEFER: return f()
+    import pickle; p = f'{DEFER}/memo_{name}.pkl'
+    if os.path.exists(p): return pickle.load(open(p, 'rb'))
+    v = f(); pickle.dump(v, open(p + '.tmp', 'wb'), 4); os.replace(p + '.tmp', p); return v
 def tool(n): return next((d + n for d in ('/opt/homebrew/bin/', '/usr/local/bin/', '/usr/bin/') if os.path.exists(d + n)), n)
 
 
@@ -33,13 +39,16 @@ def ingest(src, out, max_s):
     if s.get('color_transfer') in ('arib-std-b67', 'smpte2084'): note('HDR clip: shown through the simple bt709 conversion')
     p = subprocess.run([tool('ffmpeg'), '-y', '-v', 'error', '-i', src, '-t', str(max_s), '-map', '0:v:0', '-an', '-vf', vf, '-fps_mode', 'cfr', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '14', '-g', '12', '-bf', '0', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-movflags', '+faststart', out], capture_output=True, text=True)
     if p.returncode: raise Fail('This video could not be opened. It may be damaged. Export it again as an mp4 or mov.')
-    cap = cv2.VideoCapture(out); col = []
+    n = len(decode(out))
+    if n < max(12, fps * .8): raise Fail(f'This clip is only {n / fps:.1f} seconds long. It needs at least one second, and 5 to 15 is best.')
+    return fps, dur
+def decode(p):
+    cap = cv2.VideoCapture(p); col = []
     while True:
         ok, f = cap.read()
         if not ok: break
         col.append(f)
-    if len(col) < max(12, fps * .8): raise Fail(f'This clip is only {len(col) / fps:.1f} seconds long. It needs at least one second, and 5 to 15 is best.')
-    return col, fps, dur
+    return col
 
 
 # ---------- helpers ----------
@@ -83,10 +92,9 @@ def parallax(R, t, X, ci, pi):
     ang = np.degrees(np.arccos(np.clip((v * m[pi]).sum(1), -1, 1))); par = np.zeros(len(X)); np.maximum.at(par, pi, ang); return 2 * float(np.median(par))
 
 
-def cameras(gray, small, fi, ti, xy, net, W, H, learned):
+def cameras(gray, small, fi, ti, xy, ks, o, W, H):
     F = len(gray); c = np.array([W / 2, H / 2]); sh, sw = small[0].shape[:2]; sx, sy = sw / W, sh / H
-    ks = choose_keys(fi, ti, xy, F, W, 20); note('key frames', len(ks), ks.tolist())
-    o = learned.run(net, [small[k] for k in ks]); Rk, tk = o['w2c'][:, :3, :3].astype(float), o['w2c'][:, :3, 3].astype(float); f = float(np.median(np.r_[o['K'][:, 0, 0] / sx, o['K'][:, 1, 1] / sy])); fL = f
+    Rk, tk = o['w2c'][:, :3, :3].astype(float), o['w2c'][:, :3, 3].astype(float); f = float(np.median(np.r_[o['K'][:, 0, 0] / sx, o['K'][:, 1, 1] / sy])); fL = f
     R0, t0 = Rk[0].copy(), tk[0].copy(); tk = tk - np.einsum('nij,j->ni', Rk @ R0.T, t0); Rk = Rk @ R0.T         # first camera = identity
     unit = float(np.median(o['depth'])); tk /= unit; Dk = o['depth'] / unit; note(f'learned focal {f:.0f} px, path {np.linalg.norm(np.diff(centre(Rk, tk), axis=0), axis=1).sum():.3f} x scene depth')
     conf = o['conf'] if o['conf'] is not None else np.ones_like(Dk)
@@ -166,13 +174,13 @@ def straighten(S, col, fps, out):
 
 
 # ---------- 3 depth ----------
-def dense(S, small, net, learned, on):
+def dense(S, small, learned, on):
     """depth for every frame, each fitted to the solved points; same units as the cameras"""
     F = len(small); sh, sw = small[0].shape[:2]; sx, sy = sw / S['W'], sh / S['H']; K = np.array([[S['f'] * sx, 0, sw / 2], [0, S['f'] * sy, sh / 2], [0, 0, 1]]); w2c = to44(S['R'], S['t'])[:, :3]
     z = np.einsum('ij,ij->i', S['R'][S['ci'], 2], S['X'][S['pi']]) + S['t'][S['ci'], 2]; D = np.zeros((F, sh, sw), np.float32); B = 10; anch = S['ks'][np.linspace(0, len(S['ks']) - 1, min(3, len(S['ks']))).round().astype(int)]
     order = np.argsort(S['ci'], kind='stable'); st = np.searchsorted(S['ci'][order], np.arange(F + 1))
-    for a in range(0, F, B):
-        fr = np.arange(a, min(F, a + B)); ids = np.r_[anch, fr]; o = learned.run(net, [small[i] for i in ids], w2c[ids], K); D[fr] = o['depth'][len(anch):]; on(min(F, a + B) / F)
+    chunks = [np.arange(a, min(F, a + B)) for a in range(0, F, B)]; got = learned.many({'depth': ('multi', [dict(rgb=[small[i] for i in np.r_[anch, fr]], w2c=w2c[np.r_[anch, fr]], K=K, skip=len(anch)) for fr in chunks])}, DEFER, on)['depth']
+    for fr, o in zip(chunks, got): D[fr] = o['depth']
     # the network's depth bends slowly across the picture: correct it with a smooth field through the solved points,
     # which falls back to one number per frame where there are none, and changes slowly over time
     gw, gh = (16, 9) if sw >= sh else (9, 16); num, den, fit = np.zeros((F, gh, gw)), np.zeros((F, gh, gw)), np.full(F, np.nan)
@@ -191,12 +199,11 @@ def dense(S, small, net, learned, on):
     return D, float(np.median(err)) if err else 1.
 
 
-def metric(S, D, small, learned):
+def metric(S, D, small, ids, got):
     """how many metres one unit is, from the metric depth model on a few frames"""
-    net = learned.load('metric'); F = len(small); ids = np.unique(np.linspace(0, F - 1, 6).round().astype(int)); sw = small[0].shape[1]; r = []
-    for i in ids:
-        o = learned.run(net, [small[i]]); m = o['depth'][0] * S['f'] * sw / S['W'] / 300.; ok = (m > .1) & (m < 15) & ((o['sky'][0] < .3).reshape(m.shape) if o['sky'] is not None else True); r.append(np.median(np.log(m[ok] / D[i][ok])) if ok.any() else np.nan)
-    del net; learned.free(); r = np.array(r); note('metres per unit', np.exp(r).round(3).tolist()); return float(np.exp(np.nanmedian(r))), float(np.nanstd(r))
+    sw = small[0].shape[1]; r = []
+    for i, o in zip(ids, got): m = o['depth'][0] * S['f'] * sw / S['W'] / 300.; ok = (m > .1) & (m < 15) & ((o['sky'][0] < .3).reshape(m.shape) if o['sky'] is not None else True); r.append(np.median(np.log(m[ok] / D[i][ok])) if ok.any() else np.nan)
+    r = np.array(r); note('metres per unit', np.exp(r).round(3).tolist()); return float(np.exp(np.nanmedian(r))), float(np.nanstd(r))
 
 
 # ---------- 4 gravity and the desk ----------
@@ -246,27 +253,32 @@ def look(col, S, small):
 
 
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument('clip'); ap.add_argument('out'); ap.add_argument('--max-s', type=float, default=20); ap.add_argument('--no-depth', action='store_true'); a = ap.parse_args(); os.makedirs(a.out, exist_ok=True)
-    out = lambda n: os.path.join(a.out, n); say('read', .01, 'Reading the clip'); col, fps, dur = ingest(a.clip, out('frames.mp4'), a.max_s); F = len(col); H, W = col[0].shape[:2]; note(f'{W}x{H} {fps:.3f} fps, {F} frames of {dur:.1f} s')
+    ap = argparse.ArgumentParser(); ap.add_argument('clip'); ap.add_argument('out'); ap.add_argument('--max-s', type=float, default=20); ap.add_argument('--defer', action='store_true'); a = ap.parse_args(); os.makedirs(a.out, exist_ok=True)
+    global DEFER; DEFER = a.out if a.defer else None
+    out = lambda n: os.path.join(a.out, n); say('read', .01, 'Reading the clip'); fps, dur = memo('clip', lambda: ingest(a.clip, out('frames.mp4'), a.max_s)); col = decode(out('frames.mp4')); F = len(col); H, W = col[0].shape[:2]; note(f'{W}x{H} {fps:.3f} fps, {F} frames of {dur:.1f} s')
     q = dict(verdict='ok', reason='', clip_s=round(F / fps, 2)); base = dict(fps=fps, w=W, h=H, start=0)
     try:
         gray = [cv2.cvtColor(f, cv2.COLOR_BGR2GRAY) for f in col]; lum = float(np.mean([g.mean() for g in gray[::10]])); note('mean brightness', round(lum, 1))
         if lum < 6: raise Fail('This clip is almost black. Turn a lamp on and film again.')
-        say('track', .05, 'Following points through the clip'); fi, ti, xy, alive, motion, cuts = tracks.track(gray, lambda p: say('track', .05 + .2 * p, 'Following points through the clip')); note(f'{ti.max() + 1} tracks, survival median {np.median(alive):.2f} min {alive.min():.2f}, motion {np.median(motion):.1f} px; cuts {cuts}')
+        say('track', .05, 'Following points through the clip'); fi, ti, xy, alive, motion, cuts = memo('tracks', lambda: tracks.track(gray, lambda p: say('track', .05 + .2 * p, 'Following points through the clip'))); note(f'{ti.max() + 1} tracks, survival median {np.median(alive):.2f} min {alive.min():.2f}, motion {np.median(motion):.1f} px; cuts {cuts}')
         xy += .5                                                     # pixel centres sit at .5 from here on
         if cuts: raise Fail(f'This clip has a cut at {cuts[0] / fps:.1f} seconds. Use one continuous shot.')
         bad = np.convolve((alive < .3).astype(int), np.ones(max(3, int(fps / 5)), int), 'valid')
         if bad.max(initial=0) >= max(3, int(fps / 5)): raise Fail(f'The picture is too blurred or moves too fast near {int(bad.argmax()) / fps:.1f} seconds to follow. Move the phone more slowly.')
         import learned
-        sw, sh = learned.size14(W, H); small = [cv2.resize(f, (sw, sh), interpolation=cv2.INTER_AREA)[..., ::-1].copy() for f in col]; say('camera', .27, 'Working out where the camera was'); net = learned.load('multi')
-        S = cameras(gray, small, fi, ti, xy, net, W, H, learned); del gray; say('depth', .55, 'Measuring the room')
-        if S['k1']: q['lens_k1'] = round(S['k1'], 4); note('straightening the picture'); straighten(S, col, fps, out('frames.mp4')); small = [cv2.resize(f, (sw, sh), interpolation=cv2.INTER_AREA)[..., ::-1].copy() for f in col]
+        sw, sh = learned.size14(W, H); small = [cv2.resize(f, (sw, sh), interpolation=cv2.INTER_AREA)[..., ::-1].copy() for f in col]; say('camera', .27, 'Working out where the camera was')
+        ks = choose_keys(fi, ti, xy, F, W, 20); note('key frames', len(ks), ks.tolist()); mi = np.unique(np.linspace(0, F - 1, 6).round().astype(int)); got = learned.many({'keys': ('multi', [dict(rgb=[small[k] for k in ks])]), 'metric': ('metric', [dict(rgb=[small[i]]) for i in mi])}, DEFER)
+        def cams():
+            S = cameras(gray, small, fi, ti, xy, ks, got['keys'][0], W, H)
+            if S['k1']: S['lens'] = round(S['k1'], 4); note('straightening the picture'); straighten(S, col, fps, out('frames.mp4'))
+            return S
+        S = memo('cams', cams); del gray; say('depth', .55, 'Measuring the room')
+        if S.get('lens'): q['lens_k1'] = S['lens']; small = [cv2.resize(f, (sw, sh), interpolation=cv2.INTER_AREA)[..., ::-1].copy() for f in col]
         s1080 = 1920 / max(W, H); per = np.bincount(S['ci'], minlength=F); rep = float(np.median(S['e']) * s1080); worst = int(per.argmin()); raw = np.bincount(fi, minlength=F); share = float(np.median(per / np.maximum(raw, 1))); q.update(reproj_px=round(rep, 3), parallax_deg=round(S['parallax'], 2), points=len(S['X']), points_per_frame=int(np.median(per)), fewest_points=int(per.min()), focal_px=round(S['f'], 1), learned_focal_px=round(S['fL'], 1))
         if rep * min(1., 2 / s1080) > 1.5: raise Fail('The room in this clip does not hold together as one still place. Too much of it moves, or the video was heavily stabilised or edited. Try the original clip from the phone.')
         if per.min() < 12: raise Fail(f'The camera loses the room near {worst / fps:.1f} seconds, where nearly everything is blurred, blank or covered. Trim that part off or film more slowly.')
-        if a.no_depth: np.savez(out('cams.npz'), R=S['R'], t=S['t'], f=S['f'], X=S['X']); say('done', 1, 'cameras only'); return
-        D, derr = dense(S, small, net, learned, lambda p: say('depth', .55 + .33 * p, 'Measuring the room')); del net; learned.free(); q['depth_fit'] = round(derr, 4)
-        say('scale', .9, 'Finding the real size'); m, spread = metric(S, D, small, learned); S['t'] *= m; S['X'] *= m; D *= m; q['metres_spread'] = round(spread, 3)
+        D, derr = dense(S, small, learned, lambda p: say('depth', .55 + .33 * p, 'Measuring the room')); q['depth_fit'] = round(derr, 4)
+        say('scale', .9, 'Finding the real size'); m, spread = metric(S, D, small, mi, got['metric']); S['t'] *= m; S['X'] *= m; D *= m; q['metres_spread'] = round(spread, 3)
         say('desk', .94, 'Finding the desk'); up, desk, area = ground(S, D); note('up', up.round(3).tolist(), 'desk share', round(area, 3))
         # world: y up, the first camera at x = z = 0 looking towards -z, origin at its height
         z = S['R'][0, 2] - (S['R'][0, 2] @ up) * up

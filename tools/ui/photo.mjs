@@ -1,0 +1,7 @@
+// The "Turn a photo into 3D" button, pressed as a person would.  tools/q node tools/ui/photo.mjs <photo>
+import { open } from '../room/lib.mjs'; import fs from 'node:fs';
+const o = await open('?holo=thread&stage=1&hands=none&ui=1', { port: 5142, w: 1280, h: 720 }), p = o.page; let bad = 0;
+try { await p.waitForFunction('window.__app?.booted', null, { timeout: 100000 }); await p.waitForTimeout(1500);
+  await p.keyboard.press('a').catch(() => {}); const btn = p.getByText('Turn a photo into 3D').first(); if (!await btn.isVisible().catch(() => false)) { for (const b of await p.locator('#ui button').all()) { await b.click({ timeout: 1500 }).catch(() => {}); if (await btn.isVisible().catch(() => false)) break; } }
+  const [fc] = await Promise.all([p.waitForEvent('filechooser', { timeout: 8000 }), btn.click()]); const t = Date.now(); await fc.setFiles(process.argv[2]); await p.waitForFunction(() => __app.host.focus?.type !== 'thread', null, { timeout: 150000 }); console.log('became 3D in', Math.round((Date.now() - t) / 1000), 's:', await p.evaluate(() => __app.host.focus.type)); await p.waitForTimeout(2500); fs.mkdirSync('out/raw/page', { recursive: true }); await p.screenshot({ path: 'out/raw/page/photo3d.png' });
+} catch (e) { bad = 1; console.log('FAIL', e.message.slice(0, 300)); await p.screenshot({ path: 'out/raw/page/photo3d.png' }).catch(() => {}); } await o.close(); process.exit(bad);

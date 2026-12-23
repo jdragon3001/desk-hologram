@@ -1,8 +1,8 @@
-cups-black-glossy-counter
-laptop-pale-table
-laptop-store-room-clutter
 first-person-hands-pinch-room
+overhead-desk-moving-hands
 room-sofa-lamp-slide
-shaky-tum-desk
-shaky-tum-360
-hotel-room-wide-sweep
+meeting-table-slide
+laptop-store-room-clutter
+laptop-flower-cloth
+cups-black-glossy-counter
+office-chair-by-table

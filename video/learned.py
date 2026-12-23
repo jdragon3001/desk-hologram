@@ -41,3 +41,26 @@ def run(net, rgb, w2c=None, K=None):
 def free():
     import gc; gc.collect()
     if DEV == 'mps': torch.mps.empty_cache()
+
+
+HELD = {}
+def many(work, defer=None, on=lambda p: None):
+    """work: {name: (model, [calls])}. A call is run()'s arguments, plus skip = leading views whose depth is not wanted back.
+    With defer (a folder) nothing is computed here: finished answers are read from it, or the questions are left there and the program ends with code 75."""
+    if defer:
+        import pickle
+        if all(os.path.exists(f'{defer}/net_{n}.pkl') for n in work): return {n: pickle.load(open(f'{defer}/net_{n}.pkl', 'rb')) for n in work}
+        for n, w in work.items(): pickle.dump(w, open(f'{defer}/need_{n}.pkl.tmp', 'wb'), 4); os.replace(f'{defer}/need_{n}.pkl.tmp', f'{defer}/need_{n}.pkl')
+        print('waiting for the network', list(work), file=sys.stderr); sys.exit(75)
+    out, total, done = {}, sum(len(c) for _, c in work.values()), 0
+    for n, (model, calls) in work.items():
+        if model not in HELD: HELD.clear(); free(); HELD[model] = load(model)
+        out[n] = []
+        for c in calls: c = dict(c); k = c.pop('skip', 0); r = run(HELD[model], **c); r['depth'] = r['depth'][k:]; out[n].append(r); done += 1; on(done / total)
+    return out
+
+
+if __name__ == '__main__':          # learned.py <job folder>... : answers every question left by solve.py --defer
+    import glob, pickle, time; t = time.time()
+    todo = sorted((p for d in sys.argv[1:] for p in glob.glob(d + '/need_*.pkl')), key=lambda p: 'metric' in p)
+    for p in todo: v = pickle.load(open(p, 'rb')); r = many({'x': v})['x']; q = p.replace('need_', 'net_'); pickle.dump(r, open(q + '.tmp', 'wb'), 4); os.replace(q + '.tmp', q); os.remove(p); print(p, len(v[1]), 'calls', round(time.time() - t, 1), 's', flush=True)
