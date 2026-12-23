@@ -71,6 +71,6 @@ export function createUI(ctx) {
   let sec = 0;
   ui.update = () => { const now = performance.now(), dt = ctx.dt; ui.view.update(dt); if (ui.wantPhoto) { ui.wantPhoto = false; requestAnimationFrame(() => { (ui.view.on ? ui.view.frameDraw() : ctx.render?.frame(ctx)); ctx.canvas.toBlob(b => { saveBlob(b, `hologram-${stamp()}.png`); tell('Photo saved to Downloads'); }); ctx.sound.play('shutter'); }); }
     if (hidden || now - sec < 200) return; sec = now; const busy = !sheet.hidden || !card.hidden || !sayBox.hidden || !drop.hidden; if (!busy && now - lastMove > 3000) document.body.classList.add('away');
-    const r = ctx.room, t = ctx.videoJob ? 'Your clip. X saves it.' : ctx.stage ? 'No camera: the mouse is your fingertip' : r?.state === 'moved' ? 'The camera moved. Looking again' : r?.state === 'learning' && ctx.source.kind !== 'none' ? `Learning your desk ${Math.round((r.progress ?? 0) * 100)}%` : ''; if (where.textContent !== t) where.textContent = t; };
+    const r = ctx.room, t = ctx.videoJob ? 'Your clip. X saves it.' : ctx.stage ? 'No camera: the mouse is your fingertip' : r?.state === 'moved' ? 'The camera moved. Looking again' : r?.state === 'learning' && ctx.source.kind !== 'none' ? `Learning your desk ${Math.round((r.progress ?? 0) * 100)}%` : ctx.source.kind === 'camera' && S.sound > 0 && !ctx.sound.on ? 'Click once for sound' : ''; document.body.classList.toggle('asks', t === 'Click once for sound'); if (where.textContent !== t) where.textContent = t; };
   return ui;
 }

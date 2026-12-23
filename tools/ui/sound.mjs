@@ -1,0 +1,8 @@
+// Chrome as people have it, with its autoplay block on: sound either starts with the camera or the page asks for one click, and the click works.
+import { chromium } from 'playwright-core'; import { spawn } from 'node:child_process'; import { freePort, serverUp } from '../port.mjs';
+const port = await freePort(5147), srv = spawn('node', ['server.mjs', String(port)], { stdio: 'ignore' }); let b, bad = 0; const ok = (n, v) => { console.log(v ? 'ok  ' : 'BAD ', n); if (!v) bad++; };
+try { b = await chromium.launch({ channel: 'chrome', headless: true, ignoreDefaultArgs: ['--autoplay-policy=no-user-gesture-required'], args: ['--use-angle=metal', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] }); const p = await b.newPage({ viewport: { width: 1280, height: 720 } });
+  await serverUp(port, p); await p.goto(`http://localhost:${port}/`); await p.waitForFunction('window.__app?.booted', null, { timeout: 90000 }); await p.waitForFunction('__app.source.kind === "camera"', null, { timeout: 20000 });
+  const s = await p.waitForFunction(() => __app.sound.on ? 'on' : /Click once/.test(document.querySelector('.where').textContent) ? 'asks' : null, null, { timeout: 60000 }).then(h => h.jsonValue()).catch(() => 'silent'); console.log('sound with the camera:', s); ok('sound is on, or the page asks', s !== 'silent');
+  if (s === 'asks') { await p.mouse.click(300, 300); ok('one click starts it', await p.waitForFunction('__app.sound.on', null, { timeout: 8000 }).then(() => true, () => false)); }
+} catch (e) { console.log('BAD ', e.message.slice(0, 300)); bad++; } finally { await b?.close().catch(() => {}); srv.kill(); } process.exit(bad ? 1 : 0);

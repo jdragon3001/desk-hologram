@@ -4,7 +4,7 @@ html,body{margin:0;height:100%;background:#070607;overflow:hidden;color:var(--pa
 #ui{position:fixed;inset:0;pointer-events:none}#ui button,#ui input,#ui select,#ui .hit{pointer-events:auto}
 #ui button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}#ui :focus-visible{outline:2px solid var(--hue);outline-offset:3px;border-radius:3px}
 .quiet{transition:opacity .45s ease,transform .45s ease}.away .quiet{opacity:0;transform:translateY(8px)}.away .quiet *{pointer-events:none!important}.away{cursor:none}
-.new.away .name,.new.away .where{opacity:1;transform:none}.new .where{font-size:17px;color:var(--paper)}
+.new.away .name,.new.away .where,.asks.away .where{opacity:1;transform:none}.new .where{font-size:17px;color:var(--paper)}
 .name{position:absolute;left:28px;bottom:128px;max-width:min(420px,60vw);text-shadow:0 1px 14px #000c}.name h1{font-weight:600;font-size:clamp(26px,3.1vw,46px);line-height:1.02;letter-spacing:-.022em;margin:0 0 6px}.name p{margin:0;font-size:clamp(14px,1.15vw,18px);color:#f3ede4d9}
 .strip{position:absolute;left:0;right:0;bottom:0;padding:30px 28px 20px;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;pointer-events:auto;background:linear-gradient(#0d0b0c00,#0d0b0cd9 70%)}.strip::-webkit-scrollbar{display:none}
 .strip button{flex:0 0 auto;width:72px;text-align:left;opacity:.62;transition:opacity .2s}.strip button:hover,.strip button.on{opacity:1}.strip i{display:block;width:72px;height:54px;background:#17120f center/cover;border-radius:3px;margin-bottom:5px;box-shadow:inset 0 0 0 1px var(--line)}.strip .on i{box-shadow:0 0 0 2px var(--hue)}.strip span{display:block;font-size:11px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
