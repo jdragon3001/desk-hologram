@@ -52,7 +52,7 @@ def light(name):
     J['ball'].update(color=BALL, radiance=round(L, 4), intensity=round(L * np.pi * .01, 5), note='on = off + unit * radiance * color, exactly: light only adds. intensity = radiance * pi * r^2'); J['files'] = '{empty|hand}-{off|on|unit}.exr linear, -{off|on}.png display, -depth.bin uint16 mm 1280x720, -mask.bin uint8, -albedo.png sRGB'; json.dump(J, open(o + '/truth.json', 'w')); print('published', name)
 def move(name):
     d = f'{RAW}/{name}'; J = json.load(open(d + '/truth.json')); o = f'{PUB}/move/{name}'; os.makedirs(o, exist_ok=True); noise = dict(a=1e-6, b=6e-5, blur=.6, black=.002); rng = np.random.default_rng(1); enc = encoder(o + '/clip.part.mp4', 1920, 1080, 30, 17)
-    for f in range(J['frames']): enc.stdin.write((webcam(rgb(f'{d}/b/{f:04d}.exr'), J['exposure'], rng, **noise) * 255 + rng.uniform(0, 1, (1080, 1920, 1))).clip(0, 255).astype(np.uint8).tobytes())
+    for f in range(J['frames']): enc.stdin.write((webcam(cv2.resize(rgb(f'{d}/b/{f:04d}.exr').astype(np.float32), (1920, 1080), interpolation=cv2.INTER_CUBIC), J['exposure'], rng, **noise) * 255 + rng.uniform(0, 1, (1080, 1920, 1))).clip(0, 255).astype(np.uint8).tobytes())
     enc.stdin.close(); assert enc.wait() == 0; os.replace(o + '/clip.part.mp4', o + '/clip.mp4')
     with open(o + '/depth.bin', 'wb') as Z:
         for f in range(0, J['frames'], 10): Z.write(depth_mask(f'{d}/t/{f:04d}.exr')[0].tobytes())

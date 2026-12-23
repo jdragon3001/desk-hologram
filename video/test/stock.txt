@@ -1,8 +1,8 @@
-cup_batch-1_14
-cup_batch-35_33
-cup_batch-32_2
-laptop_batch-0_6
-laptop_batch-37_31
-laptop_batch-35_8
-chair_batch-10_39
-book_batch-10_30
+cups-black-glossy-counter
+laptop-pale-table
+laptop-store-room-clutter
+first-person-hands-pinch-room
+room-sofa-lamp-slide
+shaky-tum-desk
+shaky-tum-360
+hotel-room-wide-sweep

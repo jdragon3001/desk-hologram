@@ -26,7 +26,7 @@ export default {
     let s0 = (body?.seed ?? 1) * 1e4 | 0; if (ctx.params?.has?.('t0')) s0 = +(ctx.params.get('seed') ?? 1) * 7919;
     const rnd = () => { s0 = s0 + 0x6D2B79F5 | 0; let t = Math.imul(s0 ^ s0 >>> 15, 1 | s0); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }, r = (a, b) => a + (b - a) * rnd();
     const field = fieldLines({ radius: R, points: 40, loose: .075, stray: .06 }), U = field.uniforms;
-    const th = createThreads({ count: 960, points: 40, shape: field.shape, uniforms: U, dashLayers: 4, glows: 6, glass: 1, cover: 1, width: .00062, minPx: 1.2, light: .12, dashLight: .5, depthR: R, back: .4, shutter: .6, inertia: .55 });
+    const th = createThreads({ count: 960, points: 40, shape: field.shape, uniforms: U, dashLayers: 4, glows: 6, glass: 1, cover: 1, width: .00062, minPx: 1.2, light: .12, dashLight: .46, depthR: R, back: .4, shutter: .6, inertia: .55 });
 
     const hubs = Array.from({ length: HUBS }, (_, i) => ({ p: V(r(-.6, .6), r(-.6, .6), r(-.6, .6)), v: V(), to: V(), w: 0, tw: 0, wv: 0, s: r(0, 99), kick: V() }));
     const pulses = [];                                                       // { t, depth, down, hold, up }
@@ -83,7 +83,7 @@ export default {
       // ---- write the field
       for (let i = 0; i < HUBS; i++) { const h = hubs[i]; U.uHub.value[i].set(h.p.x, h.p.y, h.p.z, h.w * (1 - held * .3)); }
       const fl = Math.max(finger.length(), 1e-3); a.copy(finger).multiplyScalar(Math.min(1, 1.12 / fl)); U.uHub.value[5].set(a.x, a.y, a.z, fingerW > .02 ? -1.15 * fingerW : 0);
-      U.uClock.value = t; U.uSkin.value = damp(U.uSkin.value, skinTo, 1.5, dt); U.uFlow.value += dt * (.1 + .3 * excite) * slow; U.uCarry.value = clamp(.14 + .3 * excite + cut * .5 - quiet * .1, .03, .8); U.uFuzz.value = .05 + .22 * m.startled;
+      U.uClock.value = t; U.uSkin.value = damp(U.uSkin.value, skinTo, 1.5, dt); U.uFlow.value += dt * (.1 + .3 * excite) * slow; U.uCarry.value = clamp(.1 + .3 * excite + cut * .5 - quiet * .1, .03, .8); U.uFuzz.value = .05 + .22 * m.startled;
       U.uSquash.value = damp(U.uSquash.value, .86 - .2 * asleep - .1 * calm, 3, dt); 
       if (near) pinchP.lerp(near.p, pinch < .05 ? 1 : 1 - Math.exp(-25 * dt)); pinch = damp(pinch, near ? clamp(best * .35 + touching * .65, 0, 1) * (1 - calm) : 0, near ? 12 : 3, dt); U.uPinch.value.set(pinchP.x, pinchP.y, pinchP.z, pinch);
 
@@ -99,7 +99,7 @@ export default {
 
       // ---- light
       bright = damp(bright, (1 + .35 * m.startled + .2 * m.playful + (ctx.audio.on ? ctx.audio.level * .5 : 0)) * (1 - .55 * asleep) * (1 - .12 * calm) * (ctx.settings.light ?? 1), 5, dt);
-      th.style.uLight.value = .12 * bright * (1 + taut * .5); th.style.uDashLight.value = .5 * bright;
+      th.style.uLight.value = .12 * bright * (1 + taut * .5); th.style.uDashLight.value = .46 * bright;
       for (let i = 0; i < 6; i++) { const u = U.uHub.value[i], g = th.glow[i], y = i === 5 ? 0 : Math.min(1.1, Math.abs(u.w)) * smooth(L * 1.6) * (1 - taut); g.set(u.x * R, u.y * U.uSquash.value * R, u.z * R, y * .55 * bright); }
       if (taut > .02) { th.glow[0].set(A.x, A.y, A.z, taut * bright * .9); th.glow[1].set(B.x, B.y, B.z, taut * bright * .9); }
       const order = [0, 1, 2, 3, 4].sort((x, y) => th.glow[y].w - th.glow[x].w); for (let i = 0; i < 3; i++) { const g = th.glow[order[i]], em = emitters[i]; em.pos.lerp(a.set(g.x, g.y, g.z), 1 - Math.exp(-10 * dt)); em.power = damp(em.power, bright * (.16 + g.w * .45), 10, dt); }

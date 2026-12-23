@@ -91,7 +91,7 @@ if __name__ == '__main__':
         pos, quat = F.cam(cam.matrix_world); from human import base
         size = {q: float(np.linalg.norm(truth[q][0]['joints'][0] - truth[q][0]['joints'][9])) for q in tr}
         J = dict(name=name, fps=FPS, frames=NF, set='touch', room=C.room_truth(info, F), camera=dict(**C.intrinsics(cam, W, H), pos=pos, quat=quat, static=True, mirrored=False), depth=dict(file='depth.bin', w=640, h=360, type='uint16', unit='mm', every=EV), mask=dict(every=EV, file='mask.bin', w=640, h=360, type='uint8', values={'0': 'room', '1': 'hand', '2': 'other skin', '3': 'clothes', '4': 'hair or eyes'}),
-            person={k: v_ for k, v_ in c['human'].items()}, handLength={dict(R='right', L='left')[q]: round(x, 5) for q, x in size.items()}, shutter=c.get('blur', .4) / FPS, exposure=info['exposure'],
+            person={k: v_ for k, v_ in c['human'].items()}, handLength={dict(R='right', L='left')[q]: round(x, 5) for q, x in size.items()}, shutter=c.get('blur', .4 if name[:3] in ('t01', 't06', 't11') else 0) / FPS, exposure=info['exposure'],
             ball=dict(radius=r, home=C.rnd(F.p(ctr)), centre=C.rnd(F.p(centre[:NF]))), hands={dict(R='right', L='left')[q]: dict(joints=C.rnd([F.p(truth[q][f]['joints']) for f in range(NF)]), palm=dict(pos=C.rnd([F.p(truth[q][f]['palm']) for f in range(NF)]), normal=C.rnd([F.d(truth[q][f]['n']) for f in range(NF)])), gap=C.rnd(gaps[q][:NF])) for q in tr},
             contacts=sorted(ev_, key=lambda e: e['t']), holds=[{**e, **({'throw': C.rnd(F.d(to_dir(e['throw'])))} if 'throw' in e else {})} for e in holds], **({'flick': fl} if fl else {}))
         json.dump(J, open(D + '/truth.json', 'w')); print('contacts', [(e['type'], e['part'], e['t']) for e in J['contacts'] if e['type'] == 'begin'][:12])
@@ -106,7 +106,7 @@ if __name__ == '__main__':
     # pictures: the still room once and well, then only the box around the person; finish.py joins them
     os.makedirs(D + '/b', exist_ok=True); S.render.resolution_x, S.render.resolution_y = 960, 540; print('time to first picture', round(time.time() - C.T0)); sys.stdout.flush()
     if not os.path.exists(D + '/plate.exr'): C.beauty(96); [setattr(o, 'hide_render', True) for o in h.meshes]; C.render(D + '/plate.exr'); [setattr(o, 'hide_render', False) for o in h.meshes]
-    C.beauty(spp, blur=c.get('blur', .4))
+    C.beauty(spp, blur=c.get('blur', .4 if name[:3] in ('t01', 't06', 't11') else 0))
     for f in range(NF):
         p = f'{D}/b/{f:04d}.exr'
         if not os.path.exists(p): S.frame_set(f + 1); C.border([f'{D}/t/{k:04d}.exr' for k in range(f - 2, f + 3)]) or (setattr(S.render, 'border_max_x', .02), setattr(S.render, 'border_max_y', .02)); C.render(p)

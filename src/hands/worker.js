@@ -13,12 +13,14 @@ self.onmessage = async ({ data: m }) => {
       opts = m; const { FilesetResolver, HandLandmarker, FaceDetector } = await import('/node_modules/@mediapipe/tasks-vision/vision_bundle.mjs');
       ({ solveHand } = await import('./solve.js'));
       const files = await FilesetResolver.forVisionTasks('/node_modules/@mediapipe/tasks-vision/wasm', true);
+      // The library throws its module factory away after the first model, and a second import of the same file does not bring it back: keep it for the others.
+      const factory = (await import('/node_modules/@mediapipe/tasks-vision/wasm/vision_wasm_module_internal.js')).default; Object.defineProperty(self, 'ModuleFactory', { configurable: true, get: () => factory, set() {} });
       const make = delegate => HandLandmarker.createFromOptions(files, { baseOptions: { modelAssetPath: '/vendor/models/hand_landmarker.task', delegate }, runningMode: 'VIDEO', numHands: 2,
         minHandDetectionConfidence: m.det ?? .4, minHandPresenceConfidence: m.pres ?? .45, minTrackingConfidence: m.trk ?? .45 });
-      let delegate = m.delegate || 'GPU'; try { hands = await make(delegate); if (m.zoom !== false) near = await make(delegate); } catch (e) { delegate = 'CPU'; hands = await make('CPU'); }
-      if (m.faces !== false) try { faces = await FaceDetector.createFromOptions(files, { baseOptions: { modelAssetPath: '/vendor/models/face_detector.tflite', delegate: 'CPU' }, runningMode: 'VIDEO', minDetectionConfidence: .5 }); } catch (e) { console.warn('no face detector', e); }
+      let delegate = m.delegate || 'GPU'; try { hands = await make(delegate); if (m.zoom !== false) near = await make(delegate); } catch (e) { console.error('hands on the GPU failed, using the processor', e); delegate = 'CPU'; near?.close?.(); near = null; hands = await make('CPU'); }
+      if (m.faces !== false) try { faces = await FaceDetector.createFromOptions(files, { baseOptions: { modelAssetPath: '/vendor/models/face_detector.tflite', delegate: 'CPU' }, runningMode: 'VIDEO', minDetectionConfidence: .5 }); } catch (e) { console.error('no face detector', e); }
       // first run compiles shaders: do it now, not on the first real hand
-      const c = new OffscreenCanvas(640, 400); c.getContext('2d').fillRect(0, 0, 640, 400); hands.detectForVideo(c, ++lastTs); near?.detectForVideo(new OffscreenCanvas(512, 512), lastTs); faces?.detectForVideo(c, lastTs);
+      const c = new OffscreenCanvas(640, 400); c.getContext('2d').fillRect(0, 0, 640, 400); hands.detectForVideo(c, ++lastTs); near?.detectForVideo(c, lastTs); faces?.detectForVideo(c, lastTs);
       self.postMessage({ type: 'ready', delegate });
     } catch (e) { self.postMessage({ type: 'error', error: String(e?.stack || e) }); }
     return;

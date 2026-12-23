@@ -14,7 +14,7 @@ def spline(P, u):
 def wob(seed, n):
     r = np.random.default_rng(seed); f = r.uniform([.25] * 2 + [.8] * 2 + [2.2] * 2 + [5], [.6] * 2 + [1.6] * 2 + [4] * 2 + [8], (n, 7)); p = r.uniform(0, 6.28, (n, 7)); a = np.array([1, .8, .35, .3, .1, .08, .03]); return lambda t: (a * np.sin(6.283 * f * t + p)).sum(1) / 1.3
 if __name__ == '__main__':
-    a = sys.argv[sys.argv.index('--') + 1:]; name, mode = a[:2]; spp = int(a[2]) if len(a) > 2 else 24; c = CL[name]; S = C.start(W, H, spp); info = R.build(c['room']); cam = C.camera(c['way'][0], c['look'][0], c['fov']); cam.rotation_mode = 'QUATERNION'
+    a = sys.argv[sys.argv.index('--') + 1:]; name, mode = a[:2]; spp = int(a[2]) if len(a) > 2 else 16; c = CL[name]; S = C.start(W, H, spp); info = R.build(c['room']); cam = C.camera(c['way'][0], c['look'][0], c['fov']); cam.rotation_mode = 'QUATERNION'
     w = wob(sum(map(ord, name)), 6); last = None
     for f in range(-1, NF + 1):
         t = f / FPS; u = min(1, max(0, (t + .3) / (NF / FPS + .6))); k = w(t); p = spline(c['way'], u) + k[:3] * c['shake'][0]; l = spline(c['look'], u); v = Vector(l - p); yaw = math.atan2(-v.x, v.y) + math.radians(k[3] * c['shake'][1]); pit = math.atan2(v.z, math.hypot(v.x, v.y)) + math.radians(k[4] * c['shake'][1])
@@ -26,7 +26,7 @@ if __name__ == '__main__':
         C.beauty(12); S.render.resolution_percentage = 27; S.view_settings.view_transform = 'Standard'; S.view_settings.exposure = math.log2(info['exposure']); i = S.render.image_settings; i.file_format = 'PNG'; i.color_depth = '8'
         for k in range(6): S.frame_set(20 + 40 * k); S.render.filepath = f'/tmp/dh/pv/{name}_{k}.png'; bpy.ops.render.render(write_still=True)
     elif mode == 'beauty':
-        C.beauty(spp, blur=c['shutter'])
+        C.beauty(spp, blur=c['shutter']); S.render.resolution_percentage = 75
         for f in range(NF):
             p = f'{D}/b/{f:04d}.exr'
             if not os.path.exists(p): S.frame_set(f + 1); C.render(p)

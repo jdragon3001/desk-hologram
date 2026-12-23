@@ -158,7 +158,7 @@ export function createThreads({
         vec2 s = vec2(position.x,position.y), ext = vec2(L+R+bx+1.5, R+by+1.5);
         vX = s*ext; vD = vec4(L+bx, R+by, bx/max(R,1.), floor(2.5 + g.x*2.)); vG = min(r/.75,1.) * (r > 1.5 ? 1. : .8);
         float spark = g.y > .93 ? 3.2 : 1.; float sweep = (L+R)*R / ((L+R+bx)*(R+by));
-        vec3 col = mix(uColor, uTint, step(.6,h.w)*.5); col = mix(col, uHot, clamp((spark-1.)*.3 + heat*.6,0.,.85));
+        vec3 col = mix(uColor, uTint, .35 + .6*step(.5,h.w)); col = mix(col, uHot, clamp((spark-1.)*.3 + heat*.6,0.,.85));
         vC = col * D.w * sweep * depthFade(c) * (.35 + 2.4*pow(g.z,4.)) * spark * (1.+heat*2.5) * min(r/.75,1.);
         vDay = dayAt(c); vT = vec3(t, min(D.w,1.)); c.xy += (t*vX.x + n*vX.y) / uRes * 2. * c.w; gl_Position = c;
       }`, fragmentShader: /* glsl */`

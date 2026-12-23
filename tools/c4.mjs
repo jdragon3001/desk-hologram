@@ -1,7 +1,7 @@
 // C4: everything live for 15 minutes (fake webcam in, real depth, real hand tracker, a new hologram every 75 s).  node tools/c4.mjs [minutes]
 // Passes when every half minute finishes at least 30 frames a second (counted when the GPU is done, not when the page asks), and memory stops growing.
 import { open } from './room/lib.mjs'; import fs from 'node:fs'; import { execFileSync } from 'node:child_process';
-const min = +(process.argv[2] || 15), clip = process.env.CLIP || 'media/clips/webcam/two-hands-silhouette-plain.mp4', cam = process.cwd() + '/out/raw/c4.mjpeg'; fs.mkdirSync('out/raw', { recursive: true });
+const min = +(process.argv[2] || 15), clip = process.env.CLIP || 'media/clips/webcam/laptop-view-open-palms-pinches.mp4', cam = process.cwd() + '/out/raw/c4.mjpeg'; fs.mkdirSync('out/raw', { recursive: true });
 if (!fs.existsSync(cam)) execFileSync('sh', ['tools/media/to-mjpeg.sh', clip, cam]);
 const o = await open('?holo=thread', { port: 5143, cam, w: 1920, h: 1080, quiet: true }), p = o.page; let bad = 0; const rows = [];
 try {
