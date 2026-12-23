@@ -37,3 +37,8 @@ Shared basics for all: notices a finger before contact, answers within the same 
 | text | useful | 3D light lettering you type | letters scatter and re-form in order |
 | heart | useful | beating anatomical-feeling heart | takes the rhythm you tap; opens to show chambers |
 | molecule | useful | real molecules (caffeine, DNA...) with vibrating bonds | pull an atom, bonds stretch; swipe for the next molecule |
+| snowglobe | place | snow globe, a lit house in a night of snow | shake it and the snow keeps whirling after the glass stops; a fingertip on the glass draws the flakes up to it |
+| chime | matter | six tuned tubes round a wooden striker | run a finger through: each tube swings, knocks its neighbours and lights in its own bending wave |
+| bubbles | matter | fourteen soap bubbles with true film colours | a quick finger bursts one from the point it touched and the rest rush in; a slow one dents it |
+| cradle | machine | Newton's cradle with real momentum | the ball you tap decides how many fly: tap the third, three leave and three answer |
+| tornado | place | a small twister with dust, boards and a cow | its foot chases your fingertip while its top stays; touch it and the rope breaks, then re-forms |

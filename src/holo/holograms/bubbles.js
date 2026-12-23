@@ -1,0 +1,53 @@
+// Soap bubbles. The film is 100 to 900 nm of water (n = 1.33): light from its two faces interferes, so thickness is colour. Gravity drains it,
+// thin and dark on top, thick bands below. A burst film runs back from the hole at about 10 m/s (Taylor and Culick), slowed here to be seen.
+import * as THREE from 'three';
+import { damp, clamp, GLSL_NOISE } from '../kit/common.js';
+import { V, add, mesh, freeAll } from '../kit/build.js';
+import { GLSL_ROOM, roomUniforms, roomUpdate } from '../kit/roomtex.js';
+const SIZE = [.044, .034, .031, .026, .023, .021, .018, .016, .014, .012, .011, .009, .008, .007], N = SIZE.length, ND = 420;
+const VERT = `attribute vec4 c,w,h; attribute float s; varying vec3 vN,vP,vL,vW; varying vec4 vH; varying float vS,vR; uniform float uT2;
+void main(){ vec3 q=position; float d=dot(q,w.xyz); float k=1.+w.w*(1.5*d*d-.5)+.012*sin(q.x*5.+uT2*3.1+s)*sin(q.y*4.-uT2*2.3)*sin(q.z*5.+s); vL=q; vS=s; vH=h; vR=c.w; vec4 p=modelViewMatrix*vec4(c.xyz+q*c.w*k,1.); vN=normalMatrix*normalize(q-w.xyz*d*w.w*2.2); vP=p.xyz; vW=transpose(mat3(modelViewMatrix))*-p.xyz; gl_Position=projectionMatrix*p; }`;
+const FRAG = `varying vec3 vN,vP,vL,vW; varying vec4 vH; varying float vS,vR; uniform float uT2; uniform vec3 uUp;
+${GLSL_NOISE}
+${GLSL_ROOM}
+vec3 film(vec3 l,float c){ float y=dot(l,uUp)*.5+.5; vec3 f=l*1.7+vec3(vS,uT2*.10,vS*1.7); f+=.55*vec3(gnoise(f*1.3+uT2*.12),gnoise(f*1.3+9.),gnoise(f*1.3+21.)); float n=gnoise(f*vec3(1.2,3.2,1.2)); float d=mix(880.,150.,pow(y,.8))+n*330.+40.*sin(vS*3.); d=max(d,20.); float ct=sqrt(1.-(1.-c*c)/1.769); vec3 ph=2.*3.14159*1.33*d*ct/vec3(640.,535.,450.); vec3 s=sin(ph); return s*s; }
+void main(){ vec3 N=normalize(vN),W=normalize(-vP); float c=clamp(dot(N,W),0.,1.), rim=pow(1.-c,2.6); float a=0.; if(vH.w>=0.){ float g=acos(clamp(dot(normalize(vL),vH.xyz),-1.,1.)), e=vH.w*3.3+.10*gnoise(vL*7.+vS); if(g<e) discard; a=exp(-(g-e)*9.); }
+ vec3 f1=film(vL,c); vec3 r1=roomEnv(reflect(-W,N),.6); vec3 N2=normalize(N-2.*c*W); vec3 f2=film(normalize(vL-2.*c*normalize(vW)),c); vec3 r2=roomEnv(reflect(-W,-N2),1.4);
+ vec3 sat1=mix(vec3(dot(f1,vec3(.33))),f1,1.35), sat2=mix(vec3(dot(f2,vec3(.33))),f2,1.35); vec3 lamp=(uKey+uAmb)*.35+.30; float F=.16+1.05*rim; vec3 col=max(sat1,0.)*(r1*.75+lamp*.55)*F+max(sat2,0.)*(r2*.45+lamp*.25)*(.10+.45*rim); col+=vec3(.9,.95,1.)*max(dot(r1,vec3(.333))-1.1,0.)*.45;
+ float al=.20+.56*smoothstep(.0,.75,rim); col+=vec3(1.,.95,.9)*a*1.6; al=min(.95,al+a*.5); gl_FragColor=vec4(col,al); }`;
+export default {
+  id: 'bubbles', name: 'Soap bubbles', family: 'matter', blurb: 'Quick finger bursts one, slow finger dents it', color: 0xa8d8ff, radius: .100, body: 'float', hover: .16,
+  create(ctx, body) {
+    const root = new THREE.Group(), g = new THREE.InstancedBufferGeometry(), sp = new THREE.SphereGeometry(1, 64, 44), at = (n, name) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(N * n), n).setUsage(THREE.DynamicDrawUsage); g.setAttribute(name, a); return a; }; g.setAttribute('position', sp.attributes.position); g.setAttribute('normal', sp.attributes.normal); g.setIndex(sp.index); const C = at(4, 'c'), W = at(4, 'w'), H = at(4, 'h'), S = at(1, 's'); g.instanceCount = N;
+    const u = { ...roomUniforms(), uT2: { value: 0 }, uUp: { value: V(0, 1, 0) } }, m = mesh(g, new THREE.ShaderMaterial({ ...add, uniforms: u, vertexShader: VERT, fragmentShader: FRAG })); m.frustumCulled = false; m.renderOrder = 2; root.add(m);
+    // mist left by a burst
+    const dg = new THREE.InstancedBufferGeometry(), D = new Float32Array(ND * 4), da = new THREE.InstancedBufferAttribute(D, 4).setUsage(THREE.DynamicDrawUsage); dg.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0], 3)); dg.setIndex([0, 1, 2, 2, 1, 3]); dg.setAttribute('f', da); dg.instanceCount = ND; const mist = mesh(dg, new THREE.ShaderMaterial({ ...add, vertexShader: 'attribute vec4 f; varying vec2 u; varying float a; varying vec3 k; void main(){ u=position.xy; a=clamp(f.w,0.,1.); float h=fract(sin(float(gl_InstanceID)*12.9898)*43758.5453); k=.6+.5*cos(6.283*(h+vec3(0.,.33,.67))); vec4 p=modelViewMatrix*vec4(f.xyz,1.); float s=max(mix(.0004,.0013,h*h),-p.z*.0007); p.xy+=u*s*step(.001,f.w); gl_Position=projectionMatrix*p; }', fragmentShader: 'varying vec2 u; varying float a; varying vec3 k; void main(){ float r=length(u), e=smoothstep(1.,.3,r)*a; gl_FragColor=vec4((k*.9+.5*exp(-r*r*6.))*e,e*.75); }' })); mist.frustumCulled = false; mist.renderOrder = 3; root.add(mist); const dv = Array.from({ length: ND }, () => V()); let di = 0;
+    const b = SIZE.map((r, i) => { const a = i * 2.39996, y = (i / N - .42) * .09, q = i ? .052 : .012; return { i, r0: r, r: r * .6, rv: 0, p: V(Math.cos(a) * q, y, Math.sin(a) * q * .8), v: V(), ax: V(0, 1, 0), am: 0, av: 0, hole: -1, hd: V(0, 0, 1), wait: 0, fuse: -1, s: i * 7.3, z: 0 }; });
+    const em = [{ pos: V(), color: new THREE.Color(.75, .88, 1), power: .15, radius: .07 }], t1 = V(), t2 = V(), lastV = V(), eye = V(), order = b.slice(); let fl = 0;
+    const kick = (o, d, a) => { o.ax.copy(d).normalize(); o.av += a; };
+    const pop = (o, dir) => { if (o.hole >= 0 || o.wait > 0 || o.r < .003) return; o.hole = 0; o.fuse = -1; o.hd.copy(dir).normalize(); if (!(o.hd.lengthSq() > .5)) o.hd.set(0, 0, 1); fl = Math.min(1.2, fl + .25 + o.r0 * 12); const n = 10 + o.r0 * 1900 | 0; for (let k = 0; k < n; k++) { const j = di++ % ND, d = dv[j].randomDirection(); D[j * 4] = o.p.x + d.x * o.r; D[j * 4 + 1] = o.p.y + d.y * o.r; D[j * 4 + 2] = o.p.z + d.z * o.r; const an = Math.acos(clamp(d.dot(o.hd), -1, 1)); D[j * 4 + 3] = -an * .075 - .001; d.multiplyScalar(.05 + .06 * Math.random()).addScaledVector(o.hd, -.12); }
+      for (const q of b) if (q !== o && q.hole < 0) { t2.copy(o.p).sub(q.p); const l = t2.length() || 1; q.v.addScaledVector(t2, .16 * Math.exp(-l * 14) / l); kick(q, t2, 3.5 * Math.exp(-l * 14)); } ctx.sound.play('pluck', { gain: .25 + o.r0 * 6, pitch: clamp(.024 / o.r0, .5, 2.6), pos: body.pos, id: 'bubbles' }); };
+    return { object: root, emitters: em, solids: [],
+      distance(P) { let d = 9; for (const o of b) if (o.hole < 0 && o.r > .003) d = Math.min(d, o.p.distanceTo(P) - o.r); return d > 8 ? P.length() - .05 : d; },
+      update(ctx, B) {
+        const dt = Math.min(ctx.dt, 1 / 30), T = ctx.t, E = B.stretch.amount, z = B.mood.asleep; roomUpdate(u, ctx); u.uT2.value += dt * (.5 + B.energy); B.dirToLocal(u.uUp.value.set(0, 1, 0), u.uUp.value); t1.copy(B.vel).sub(lastV).clampLength(0, .5); lastV.copy(B.vel); const j = t1.length(); B.dirToLocal(t1, t1);
+        for (const o of b) { o.v.addScaledVector(t1, -.35 * (1 - o.r0 * 8)); if (j > .03) kick(o, t1, -j * 5); }
+        for (const o of b) {
+          if (o.wait > 0) { o.wait -= dt; if (o.wait <= 0) { o.p.set((Math.random() - .5) * .05, -.055, (Math.random() - .5) * .05); o.v.set(0, .06, 0); o.r = .001; o.rv = 0; o.s = Math.random() * 90; } continue; }
+          if (o.hole >= 0) { o.hole += dt / (.10 + o.r0 * 3.2); if (o.hole > 1) { o.hole = -1; o.r = 0; o.wait = .5 + Math.random() * 1.3; } continue; }
+          if (o.fuse >= 0 && (o.fuse -= dt) < 0) { pop(o, t2.copy(o.p).negate().add(eye.set(0, .02, .05))); continue; }
+          o.rv += ((o.r0 - o.r) * 95 - o.rv * 9) * dt; o.r = Math.max(.0005, o.r + o.rv * dt);
+          t2.set(Math.sin(T * .43 + o.s), .8 * Math.sin(T * .37 + o.s * 1.7), .7 * Math.sin(T * .31 + o.s * 2.3)).multiplyScalar(.055 * (1 - .5 * z)); t2.y -= z * .03; if (E > .01) t2.addScaledVector(B.stretch.axis, (o.i & 1 ? 1 : -1) * E * .09); o.v.addScaledVector(t2.sub(o.p), 2.6 * dt * (1 + E * 5));
+          for (const q of b) if (q !== o && q.hole < 0 && q.wait <= 0) { t2.copy(o.p).sub(q.p); const l = t2.length() || 1e-4, x = o.r + q.r + .0012 - l; if (x > 0) { const s = q.r0 ** 2 / (o.r0 ** 2 + q.r0 ** 2); o.v.addScaledVector(t2, x * 130 * dt * 2 * s / l); o.p.addScaledVector(t2, x * .25 * s / l); } }
+          for (const t of B.touches) { if (!((t.near ?? 0) > .15)) continue; t2.copy(o.p).sub(t.p); const l = t2.length() || 1e-4, x = o.r + t.r + .010 - l; if (x <= 0) continue; if (x > .010 + o.r * .75) { pop(o, t2.negate()); break; } t2.divideScalar(l); o.v.addScaledVector(t2, x * 55 * dt); o.ax.copy(t2); o.av -= x * 420 * dt; }
+          o.av += (-o.am * (900 * (.02 / o.r0)) - o.av * 4.2) * dt; o.am = clamp(o.am + o.av * dt + (E > .01 ? 0 : 0), -.32, .32); if (E > .02) { o.ax.lerp(B.stretch.axis, .2).normalize(); o.am = damp(o.am, E * .3, 8, dt); } o.v.multiplyScalar(Math.exp(-2.2 * dt)); o.p.addScaledVector(o.v, dt); const l = o.p.length(), mx = .100 - o.r + E * .03; if (l > mx) o.p.multiplyScalar(damp(1, mx / l, 12, dt));
+        }
+        m.updateWorldMatrix(true, false); m.worldToLocal(eye.copy(ctx.camera.position)); for (const o of b) o.z = o.p.distanceToSquared(eye); order.sort((p, q) => q.z - p.z); order.forEach((o, i) => { C.setXYZW(i, o.p.x, o.p.y, o.p.z, o.wait > 0 ? 0 : o.r); W.setXYZW(i, o.ax.x, o.ax.y, o.ax.z, o.am); H.setXYZW(i, o.hd.x, o.hd.y, o.hd.z, o.hole); S.setX(i, o.s); }); C.needsUpdate = W.needsUpdate = H.needsUpdate = S.needsUpdate = true;
+        // a drop waits (negative) until the running edge of the film reaches it, then flies
+        for (let i = 0; i < ND; i++) { const o = i * 4; if (D[o + 3] < 0) { D[o + 3] += dt; if (D[o + 3] >= 0) D[o + 3] = 1; } else if (D[o + 3] > 0) { D[o + 3] = Math.max(0, D[o + 3] - dt * 1.25); const v = dv[i]; v.multiplyScalar(Math.exp(-2.5 * dt)); v.y -= .16 * dt; D[o] += v.x * dt; D[o + 1] += v.y * dt; D[o + 2] += v.z * dt; } } da.needsUpdate = true;
+        fl = damp(fl, 0, 3.2, dt); let nr = 0; for (const t of B.touches) nr = Math.max(nr, t.near ?? 0); em[0].power = .13 + .05 * B.energy + fl * .7 + nr * .08;
+      },
+      poke(t) { if (!t) return; let k = null, d = 9; for (const o of b) if (o.hole < 0 && o.wait <= 0) { const q = o.p.distanceTo(t.p) - o.r; if (q < d) { d = q; k = o; } } if (k) pop(k, t2.copy(t.p).sub(k.p)); }, clap() { b.forEach(o => { if (o.wait <= 0 && o.hole < 0) o.fuse = .02 + o.p.length() * 4 * Math.random(); }); }, wave(d) { for (const o of b) { o.v.x += (d?.x || 0) * .35; o.v.y += .05; kick(o, t1.set(1, .2, 0), 5); } }, throw() { for (const o of b) kick(o, t1.set(0, 1, 0), 6); }, snap() { for (const o of b) kick(o, t1.copy(body.stretch.axis), -8); for (const o of b.slice(9)) o.fuse = Math.random() * .2; }, beat(x) { for (const o of b) { o.rv += x * .05; kick(o, t1.set(0, 1, 0), x * 3); } }, bounce(h) { for (const o of b) kick(o, t1.set(0, 1, 0), -6 * Math.min(2, h)); b[N - 1 - (Math.random() * 6 | 0)].fuse = .01; },
+      dispose() { freeAll(root); sp.dispose(); } };
+  },
+};
