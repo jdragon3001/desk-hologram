@@ -137,9 +137,7 @@ export function createTouch(ctx) {
   // ---- holding ------------------------------------------------------------------------------------------
   const point = (g, o) => o.copy(g.mode === 'pinch' ? g.s.h.pinch.pos : g.s.h.palm.pos);
   function wants(B, S, s, t) {
-    if (s.holding && s.holding !== B) return null; const h = s.h, R = B.radius, P = h.palm; // a half-shut hand may also take hold, if it was followed from outside, arrived slowly, and thumb and finger are then seen to close here
-    if (P.pos.distanceTo(B.pos) - R > .07) (s.came ??= new Map()).set(B, (s.came.get(B) ?? 0) + dt); const gp = h.pinch.gap ?? 0; s.wide = Math.max(gp, (s.wide ?? gp) - dt * .04); const closed = (s.came?.get(B) ?? 0) > .3 && s.speed < .35 && s.wide - gp > .012 && t - s.born > .6;
-    if (s.fold || (s.busy && !S.grips.length) || t - s.odd < .7 || (t - s.born < 1.2 && t - muddle < .7) || (!s.real && !S.grips.length && !closed) || (!S.grips.length && t - s.born < F.known) || t - s.born < .07 || (!S.grips.length && t - S.letGo < (S.thrown ? .5 : S.brief ? .25 : .8))) return null;   // just let go: fingers may brush together
+    if (s.holding && s.holding !== B) return null; const h = s.h, R = B.radius, P = h.palm; if (s.fold || (s.busy && !S.grips.length) || t - s.odd < .7 || (t - s.born < 1.2 && t - muddle < .7) || (!s.real && !S.grips.length) || (!S.grips.length && t - s.born < F.known) || t - s.born < .07 || (!S.grips.length && t - S.letGo < (S.thrown ? .5 : S.brief ? .25 : .8))) return null;   // just let go: fingers may brush together
     const near = (o, reach) => S.grips.length > 0 ||  t - o.t < .28 || (t - o.t < 1.2 && o.p.distanceTo(B.pos) < R + reach + .04);           // it closed here, not on the way here
     if (s.carry < .4 || S.grips.length) {                                  // a hand that was closed all along is carrying something else
     const pg = h.pinch.strength > F.pinchOn ? gap(B, h.pinch.pos, 0) : 9; if (pg < -.012 && h.pinch.strength > .85 && s.work < .3) s.inIt ??= t; else if (pg > 0) s.inIt = null;   // fingers shut deep inside it for a while: meant, even if the closing was not seen
