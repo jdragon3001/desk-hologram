@@ -50,7 +50,7 @@ export function createThreads({
   dashLayers = 1,                          // dashes per thread; 0 = none
   width = .0007,                           // metres, thread thickness
   minPx = 1.15,                            // a thread is never drawn thinner than this; it gets fainter instead
-  color = [1, .45, .64], hot = [1, .8, .72], tint = [.86, .36, .74],   // linear; tint is mixed into some threads
+  color = [1, .52, .67], hot = [1, .84, .74], tint = [.88, .4, .76],   // linear; tint is mixed into some threads
   light = 1, dashLight = 1,
   glass = 0,                               // 0 = pure additive. >0: dashes bend and tint the picture behind them (call backdrop(tex) each frame)
   cover = 0,                               // >0: threads also cover what is behind them, more so where that is bright, so they still read in daylight
@@ -125,7 +125,7 @@ export function createThreads({
       vX = vec2(side*(B+1.), B);
       vec3 col = mix(uColor, uTint, step(.72,h.w)*.6); col = mix(col, uHot, clamp(O.w*.7,0.,.8));
       float day = dayAt(c), near = smoothstep(.02,.06,c.w), one = min(w/B,1.);
-      vC0 = col; vC = col * R.w * (w / B) * depthFade(c) * (.34 + 1.9*pow(h.y,4.)) * (1. + O.w*2.2) * near; col = mix(col, uHot, smoothstep(1.1,2.6,R.w)); vC *= col/max(vC0,vec3(1e-3));
+      vC0 = col; vC = col * R.w * (w / B) * depthFade(c) * (.34 + 1.9*pow(h.y,4.)) * (1. + O.w*2.2) * near; col = mix(col, uHot, smoothstep(1.4,4.,R.w)); vC *= col/max(vC0,vec3(1e-3));
       float al = clamp(R.w*1.5 + .35*day*step(.02,R.w),0.,1.) * min(one*1.8,1.) * mix(.65,1.,h.y) * near * uCover * day; vK = vec4(pow(col, vec3(2.4)) * .42 * day, al);
       c.xy += n * vX.x / uRes * 2. * c.w; gl_Position = c;
     }`, fragmentShader: /* glsl */`
@@ -146,7 +146,7 @@ export function createThreads({
         int layer = gl_InstanceID / ${N}, id = gl_InstanceID - layer*${N}; vec4 h = hash4(id), g = hash4(id + layer*${N} + 424242);
         vec4 D = threadDash(id, layer, h); vC = vec3(0); vX = vec2(0); vD = vec4(1); vG = 0.; vDay = 0.; vT = vec3(1,0,0); gl_Position = vec4(2,2,2,1);
         float heat, q; vec3 p = at(D.x,id,heat); if (D.w <= .002) return;
-        vec3 e = at(D.x+.012,id,q) - at(D.x-.012,id,q); float el = length(e); e = el > 1e-6 ? e/el : vec3(1,0,0); e = normalize(e + (g.zxy-.5) * .5);
+        vec3 e = at(D.x+.012,id,q) - at(D.x-.012,id,q); float el = length(e); e = el > 1e-6 ? e/el : vec3(1,0,0); e = normalize(e + (g.zxy-.5) * .75);
         vec3 kick = normalize(g.xyz-.5) * heat*heat * .008 * (1.+sin(uNow*23.+g.w*40.)*.3); p += kick;                     // a touched dash jumps
         e = normalize(e + (g.yzw-.5) * heat * 1.2);
         vec4 c = projectionMatrix*modelViewMatrix*vec4(p,1), ca = projectionMatrix*modelViewMatrix*vec4(p-e*D.y*.5,1), cb = projectionMatrix*modelViewMatrix*vec4(p+e*D.y*.5,1);
@@ -154,7 +154,7 @@ export function createThreads({
         vec2 t = scr(cb)-scr(ca); float l = length(t); t = l > 1e-3 ? t/l : vec2(1,0); vec2 n = vec2(-t.y,t.x);
         float r = D.z * pxPerM(c.w), R = max(r,.75), L = max(l*.5 - r, 0.);
         float x = D.x*float(uM-1); int k = clamp(int(x+.5),0,uM-1); vec2 v = smear(c, P0(k,id)+kick + (p-kick-P(k,id)));
-        float bx = abs(dot(v,t))*.5, by = min(abs(dot(v,n))*.5, R*1.2) + coc(c.w);
+        float bx = abs(dot(v,t))*.5, by = min(abs(dot(v,n))*.5, R*.45) + coc(c.w);
         vec2 s = vec2(position.x,position.y), ext = vec2(L+R+bx+1.5, R+by+1.5);
         vX = s*ext; vD = vec4(L+bx, R+by, bx/max(R,1.), floor(2.5 + g.x*2.)); vG = min(r/.75,1.) * (r > 1.5 ? 1. : .8);
         float spark = g.y > .93 ? 3.2 : 1.; float sweep = (L+R)*R / ((L+R+bx)*(R+by));
@@ -287,16 +287,16 @@ export function fieldLines({ radius = .11, points = 32, loose = .06, stray = .03
     for (int i=0;i<${Math.ceil(points / 2)};i++) { float m = min(n-float(i),1.); if (m <= 0.) break;
       vec3 e = field(p,nr); if (nr < .055) break; e = normalize(e+1e-6); vec3 e2 = field(p+e*sg*st*.5,nr); e2 = normalize(e2+1e-6 + wob(p,h.w)*uFuzz);
       p += e2*sg*st*m*min(1.,nr/st*.8); float r = length(p); p *= mix(1., rho/max(r,1e-3), keep*smoothstep(.05,.45,nr)*m); }
-    field(p,nr); float light = smoothstep(.02,.45,l) * mix(1., .06 + 1.5*smoothstep(-.7,1.5,wob(seed(id,h)*.5,.1).x+wob(seed(id,h)*.6,.7).z), uClump) * (.3 + 2.9*exp(-nr*nr/.03) + .7*exp(-nr*nr/.35)) * mix(1.,smoothstep(0.,.16,s)*smoothstep(1.,.84,s),.75) * (wild ? .55 : 1.);
+    field(p,nr); float light = smoothstep(.02,.45,l) * mix(1., .06 + 1.5*smoothstep(-.7,1.5,wob(seed(id,h)*.5,.1).x+wob(seed(id,h)*.6,.7).z), uClump) * (.3 + 5.*exp(-nr*nr/.022) + .8*exp(-nr*nr/.25)) * mix(1.,smoothstep(0.,.16,s)*smoothstep(1.,.84,s),.75) * (wild ? .55 : 1.);
     vec3 P = shapeAll(p);
     if (uTaut > .001) { float t = s, ang = h.x*6.2832, fan = sqrt(h.w)*pow(max(sin(3.14159*t),0.),.8); vec3 ax = normalize(uB-uA+1e-5), u = normalize(cross(ax,vec3(.31,.9,.27))), w = cross(ax,u);
-      vec3 q = mix(uA,uB,t) + (u*cos(ang)+w*sin(ang))*fan*uR*mix(.95,.34,uTaut) + (h.xyz-.5)*uR*.07; P = mix(P,q,smoothstep(0.,1.,uTaut)); light = mix(light, .22 + 1.8*pow(abs(2.*t-1.),6.), uTaut); }
+      vec3 q = mix(uA,uB,t) + (u*cos(ang)+w*sin(ang))*fan*uR*mix(.95,.34,uTaut) + (h.xyz-.5)*uR*.07; P = mix(P,q,smoothstep(0.,1.,uTaut)); light = mix(light, mix(.05,.45,h.z*h.z*h.z) + 3.5*pow(abs(2.*t-1.),9.), uTaut); }
     return vec4(P, light); }
   vec4 threadDash(int id, int layer, vec4 h){
     if (isLoose(h)) { int b = id % ${MAX_BURST}; float u = uBurst[b].w/mix(.6,1.25,h.z); if (layer > 0 || u >= 1. || uBurstD[b].w <= 0.) return vec4(0); return vec4(.5, .15*uR, .024*uR, smoothstep(0.,.08,u)*(1.-u*u)*1.6); }
     vec4 g = hash4(id*3+layer*7919+11); float l = lenOf(seed(id,h),h), hl = halfLen(l,h), sh = 1.-smoothstep(.04,.42,l);   // sh: 1 = pure dash
-    float lit = layer == 0 ? 1. : 0., crowd = smoothstep(.1,1.3,wob(seed(id,h)*.55,.4).y), rider = step(1.-min(uCarry*(.12 + 3.4*crowd),.95), hash4(id+91).x*.8+g.x*.2), go = fract(h.w*.35 + float(layer)*mix(.06,.1,h.x) + (g.y-.5)*.02 + uFlow*mix(.8,1.2,h.z)), u = mix(go,.5,smoothstep(.15,.9,sh)), edge = smoothstep(0.,.1,go)*smoothstep(1.,.9,go);
-    float a = max(lit*sh, rider*edge*.95*(1.-sh)); return vec4(u, uR*mix(.1,.135,sh)*mix(.75,1.25,g.x), uR*mix(.0115,.0195,sh)*mix(.8,1.2,g.w), a); }
+    float lit = layer == 0 ? 1. : 0., crowd = smoothstep(.55,1.6,wob(seed(id,h)*.55,.4).y), rider = step(1.-min(uCarry*(.04 + 4.5*crowd),.95), hash4(id+91).x*.8+g.x*.2), go = fract(h.w*.35 + float(layer)*mix(.06,.1,h.x) + (g.y-.5)*.02 + uFlow*mix(.8,1.2,h.z)), u = mix(go,.5,smoothstep(.15,.9,sh)), edge = smoothstep(0.,.1,go)*smoothstep(1.,.9,go);
+    float nr; field(seed(id,h),nr); float a = max(lit*sh*(.6 + 1.8*exp(-nr*nr/.09)), rider*edge*.95*(1.-sh)); return vec4(u, uR*mix(.1,.135,sh)*mix(.75,1.25,g.x), uR*mix(.0115,.017,sh)*mix(.8,1.2,g.w), a); }
   `;
   return { shape, uniforms };
 }

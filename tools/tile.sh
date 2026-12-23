@@ -1,0 +1,3 @@
+#!/bin/zsh
+# tools/tile.sh <out.png> <columns> <width> <pictures...>: contact sheet in the order given
+o=$1; c=$2; w=$3; shift 3; in=(); f=""; k=0; for p in $@; do in+=(-i $p); f+="[$k]scale=$w:-2,setsar=1[a$k];"; k=$((k+1)); done; r=$(( (k+c-1)/c )); h=$(ffprobe -v error -show_entries stream=width,height -of csv=p=0 $1 | awk -F, -v w=$w '{h=int($2*w/$1/2+.5)*2; print h}'); l=""; for ((i=0;i<k;i++)); do l+="$(( (i%c)*w ))_$(( i/c*h ))|"; done; for ((i=0;i<k;i++)); do f+="[a$i]"; done; [ $k = 1 ] && { ffmpeg -v error -y -i $1 -vf scale=$w:-2 $o; exit; }; ffmpeg -v error -y $in -filter_complex "${f}xstack=inputs=$k:layout=${l%|}:fill=black" -frames:v 1 $o && echo $o

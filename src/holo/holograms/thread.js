@@ -8,11 +8,11 @@ const smooth = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
 const HUBS = 5, R = .11;                                                     // hub slot 5 belongs to the finger
 // Poses it passes through: [x, y, z, pull] per hub in ball radii. Every visit is turned, jittered and mixed, so none repeats.
 const POSES = {
-  jelly:  { len: 1.05, h: [[.05, .55, .1, 1.7], [-.55, -.75, .2, -.5], [.6, -.7, -.2, -.45], [-.3, .85, -.3, .35]] },
+  jelly:  { len: 1.05, h: [[.05, .6, .45, 1.9], [-.55, -.75, .2, -.5], [.6, -.7, -.2, -.45], [-.3, .85, -.3, .35]] },
   burst:  { len: .95, h: [[-.1, .1, .75, 1.9], [.7, .5, -.4, -.3], [-.7, -.3, -.5, -.35], [.2, -.9, 0, -.3]] },
   two:    { len: 1.1, h: [[-.72, .5, .25, 1.4], [.72, -.35, .35, -1.4]] },
-  three:  { len: 1.1, h: [[-.75, .55, .3, 1], [.15, .85, .2, 1.4], [.65, -.6, .3, -1.1], [-.5, -.7, -.3, -.4]] },
-  fan:    { len: 1.15, h: [[-.9, 0, .25, 2], [.8, -.45, .2, -.6], [.6, .6, -.4, -.45]] },
+  three:  { len: 1.1, h: [[-.6, .35, .55, .8], [.12, .22, .85, 2.1], [.55, -.72, .3, -.9], [.2, .5, -.8, -.3]] },
+  fan:    { len: 1.15, h: [[-.62, -.3, .6, 2.4], [.9, .3, .1, -.5], [.5, -.65, .4, -.35]] },
   dome:   { len: 1, h: [[0, .92, 0, 1.2], [-.85, -.2, .3, -.6], [.85, -.25, .3, -.6], [0, -.3, .9, .5], [0, -.2, -.9, -.5]] },
   cage:   { len: 1.1, h: [[0, .85, .25, 1.3], [0, -.85, .3, -1.3], [.9, .1, 0, .3]] },
   heart:  { len: .9, h: [[-.5, .7, .35, 1.1], [.5, .7, .35, 1.1], [0, -.9, .25, -1.7]] },
@@ -26,12 +26,12 @@ export default {
     let s0 = (body?.seed ?? 1) * 1e4 | 0; if (ctx.params?.has?.('t0')) s0 = +(ctx.params.get('seed') ?? 1) * 7919;
     const rnd = () => { s0 = s0 + 0x6D2B79F5 | 0; let t = Math.imul(s0 ^ s0 >>> 15, 1 | s0); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }, r = (a, b) => a + (b - a) * rnd();
     const field = fieldLines({ radius: R, points: 40, loose: .075, stray: .06 }), U = field.uniforms;
-    const th = createThreads({ count: 960, points: 40, shape: field.shape, uniforms: U, dashLayers: 4, glows: 6, glass: 1, cover: 1, width: .00062, minPx: 1.2, light: .2, dashLight: .5, depthR: R, back: .4, shutter: .6, inertia: .55 });
+    const th = createThreads({ count: 960, points: 40, shape: field.shape, uniforms: U, dashLayers: 4, glows: 6, glass: 1, cover: 1, width: .00062, minPx: 1.2, light: .12, dashLight: .5, depthR: R, back: .4, shutter: .6, inertia: .55 });
 
     const hubs = Array.from({ length: HUBS }, (_, i) => ({ p: V(r(-.6, .6), r(-.6, .6), r(-.6, .6)), v: V(), to: V(), w: 0, tw: 0, wv: 0, s: r(0, 99), kick: V() }));
     const pulses = [];                                                       // { t, depth, down, hold, up }
     const hist = new Float32Array(64), histT = new Float64Array(64).fill(-1e9); let hn = 0;
-    let t = r(0, 500), poseT = 0, pose = null, last = '', pulseT = 1, turn = r(0, 6.28), taut = 0, tautV = 0, stretchK = 1, stretchV = 0, calm = 0, held = 0, bi = 0, bright = 1, fingerW = 0, forced = null, lockLen = null, wind = 0, sweepNow = V(), pinch = 0, half = 0, halfTo = .6, halfT = 0; const side = V(.6, -.6, .5).normalize(), sideTo = side.clone();
+    let t = r(0, 500), poseT = 0, pose = null, last = '', pulseT = 1, turn = r(0, 6.28), taut = 0, tautV = 0, stretchK = 1, stretchV = 0, calm = 0, held = 0, bi = 0, bright = 1, fingerW = 0, forced = null, lockLen = null, wind = 0, sweepNow = V(), pinch = 0, skinTo = .7, half = 0, halfTo = .6, halfT = 0; const side = V(.6, -.6, .5).normalize(), sideTo = side.clone();
     const finger = V(0, 1, 0), pinchP = V(), axis = V(1, 0, 0), lastVel = V(), acc = V(), a = V(), b = V(), c = V(), gust = V(), q = new THREE.Quaternion(), e = new THREE.Euler();
     const motion = { acc: V(), vel: V(), spin: V() }, A = V(-R, 0, 0), B = V(R, 0, 0);
     for (let i = 0; i < MAX_BURST; i++) U.uBurst.value[i].w = 99;
@@ -55,7 +55,7 @@ export default {
       const quiet = Math.max(asleep, calm * .85);
 
       // ---- where the hubs want to be
-      if (!forced) { poseT -= dt * (.45 + nrg * .9) * (1 - quiet * .75); if (poseT <= 0) { take(); poseT = r(1.1, 3.4); } }
+      if (!forced) { poseT -= dt * (.45 + nrg * .9) * (1 - quiet * .75); if (poseT <= 0) { take(); poseT = r(1.1, 3.4); skinTo = r(.3, 1.05); } }
       let near = null, best = 0; for (const x of body.touches) { if (x.justEnded) continue; const n = x.depth > 0 ? 1 : x.near ?? 0; if (n > best) { best = n; near = x; } }
       if (near) { localR(near.p, a); finger.lerp(a, 1 - Math.exp(-22 * dt)); }
       const touching = near && near.depth > 0 ? 1 : 0; fingerW = damp(fingerW, near ? best * (touching ? .25 : 1) * (1 - m.startled * .8) : 0, near ? 7 : 5, dt);
@@ -83,7 +83,7 @@ export default {
       // ---- write the field
       for (let i = 0; i < HUBS; i++) { const h = hubs[i]; U.uHub.value[i].set(h.p.x, h.p.y, h.p.z, h.w * (1 - held * .3)); }
       const fl = Math.max(finger.length(), 1e-3); a.copy(finger).multiplyScalar(Math.min(1, 1.12 / fl)); U.uHub.value[5].set(a.x, a.y, a.z, fingerW > .02 ? -1.15 * fingerW : 0);
-      U.uClock.value = t; U.uFlow.value += dt * (.1 + .3 * excite) * slow; U.uCarry.value = clamp(.17 + .3 * excite + cut * .5 - quiet * .1, .03, .8); U.uFuzz.value = .05 + .22 * m.startled;
+      U.uClock.value = t; U.uSkin.value = damp(U.uSkin.value, skinTo, 1.5, dt); U.uFlow.value += dt * (.1 + .3 * excite) * slow; U.uCarry.value = clamp(.14 + .3 * excite + cut * .5 - quiet * .1, .03, .8); U.uFuzz.value = .05 + .22 * m.startled;
       U.uSquash.value = damp(U.uSquash.value, .86 - .2 * asleep - .1 * calm, 3, dt); 
       if (near) pinchP.lerp(near.p, pinch < .05 ? 1 : 1 - Math.exp(-25 * dt)); pinch = damp(pinch, near ? clamp(best * .35 + touching * .65, 0, 1) * (1 - calm) : 0, near ? 12 : 3, dt); U.uPinch.value.set(pinchP.x, pinchP.y, pinchP.z, pinch);
 
@@ -99,7 +99,7 @@ export default {
 
       // ---- light
       bright = damp(bright, (1 + .35 * m.startled + .2 * m.playful + (ctx.audio.on ? ctx.audio.level * .5 : 0)) * (1 - .55 * asleep) * (1 - .12 * calm) * (ctx.settings.light ?? 1), 5, dt);
-      th.style.uLight.value = .2 * bright * (1 + taut * .5); th.style.uDashLight.value = .5 * bright;
+      th.style.uLight.value = .12 * bright * (1 + taut * .5); th.style.uDashLight.value = .5 * bright;
       for (let i = 0; i < 6; i++) { const u = U.uHub.value[i], g = th.glow[i], y = i === 5 ? 0 : Math.min(1.1, Math.abs(u.w)) * smooth(L * 1.6) * (1 - taut); g.set(u.x * R, u.y * U.uSquash.value * R, u.z * R, y * .55 * bright); }
       if (taut > .02) { th.glow[0].set(A.x, A.y, A.z, taut * bright * .9); th.glow[1].set(B.x, B.y, B.z, taut * bright * .9); }
       const order = [0, 1, 2, 3, 4].sort((x, y) => th.glow[y].w - th.glow[x].w); for (let i = 0; i < 3; i++) { const g = th.glow[order[i]], em = emitters[i]; em.pos.lerp(a.set(g.x, g.y, g.z), 1 - Math.exp(-10 * dt)); em.power = damp(em.power, bright * (.16 + g.w * .45), 10, dt); }
