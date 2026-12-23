@@ -80,3 +80,10 @@ Both misses are depth: read 10-28% too far, sideways 1-2 cm. Even the knuckle ro
 ## Last count (06:51, 23 Dec, engine 9d6941f)
 - Film typing-soda, never used before, measured once: hologram on the typing hands 20 false in 15 runs of 340 s (10 waves, 5 pokes, 5 spins, no holds); beside or above them 0 in 5 runs. Moving aside was active in this count.
 - The noise sets 401 and 402 were used to accept or refuse changes, so their 90 of 100 is not a result on unseen data.
+
+## The real tracker in the real app (07:20, 23 Dec)
+- Stepped, a rendered poke clip: hand found in 179 of 180 pictures, fingertip off by 40 mm (half) and 69 mm (90%) before the hand's size is learned. The app told 2 pokes for 3 true ones.
+- Live on a crowded Mac the first run showed no hands: an answer took 965 ms and a hand was dropped after 260 ms, before its second sighting. A hand now lives for 2.2 gaps between answers, at most 1.2 s.
+- Live with the machine to itself: 18-20 answers per second, 50-56 ms from picture to hand, hands in 99% of frames, 60 fps, under .25 ms of the main thread for hands and touch. The room's depth model costs 2 answers per second.
+  Without the app: 23 ms per picture on the graphics chip, 59 ms on the processor.
+- When answers stay over 90 ms, a second tracker on the processor is tried once and takes over if 1.5 times faster. Forced: 851 to 102 ms after 7 s. No hand was in view at the switch, so a hand staying visible through it is not shown. After it there are no faces.
