@@ -31,7 +31,7 @@ if (what === 'c1') {
             n++; const w = by[rec.script] ??= [0, 0]; w[1]++; if (e && e.palm.pos.distanceTo(h.palm.pos) < .3) { a.copy(e.joints[f]).applyMatrix4(inv); const ze = -a.z + c.z; if ((ze > 0) === (z > 0)) { good++; w[0]++; } else off.push([rec.script + rec.seed, z, ze]); } else lost++; } } } }
     const line = `C2 hand size ${known ? 'learned' : 'not yet learned'}: ${pct(good, n)} of ${n} fingertips over the ball sorted right   ` + Object.entries(by).map(([k, x]) => `${k} ${pct(...x)}`).join(' '); if (v && known) { console.log('no hand on screen', lost, ' wrong side', off.length); const g = {}; for (const [k, z, e] of off) (g[k] ??= []).push(`${(z * 100).toFixed(0)}>${(e * 100).toFixed(0)}`); for (const k in g) console.log(k, g[k].length, 'true>measured cm', g[k].slice(0, 12).join(' ')); } known ? say(n > 500 && good / n >= .95, line) : console.log('note ' + line); }
 } else if (what === 'c3') {
-  for (const s of ['poke', 'hold', 'stretch', 'throw', 'callback']) { const r = await run(s, { n: 100, noise: 1, v }); say(r.ok >= 90, `C3 ${s}: ${r.ok}/100 ${r.ok < 100 ? JSON.stringify(r.why) : ''}`); }
+  for (const s of ['poke', 'hold', 'stretch', 'throw', 'callback']) { const sets = []; for (const seed of [1, 101, 102]) sets.push(await run(s, { n: 100, noise: 1, v, seed })); say(sets.every(r => r.ok >= 90), `C3 ${s}: ${sets.map(r => r.ok).join(', ')} of 100   (set 1 was used for tuning, 101 and 102 never) ${JSON.stringify(sets.map(r => r.why))}`); }
   for (const s of ['typing', 'drinking']) { const r = await run(s, { n: 30, noise: 1, v }); say(r.ok === r.n, `C3 made-up ${s}, ${r.n} runs: ${r.n - r.ok} with a false trigger ${JSON.stringify(r.why)}`); }
   const { clips } = await import('./real.mjs'); await clips(say, v);
 }

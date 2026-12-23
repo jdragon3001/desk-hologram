@@ -13,7 +13,7 @@ def start(w=1280, h=720, spp=32):
     c.max_bounces = 8; c.diffuse_bounces = 4; c.glossy_bounces = 4; c.transmission_bounces = 4; c.transparent_max_bounces = 16; c.caustics_reflective = c.caustics_refractive = False; c.sample_clamp_indirect = 4; c.blur_glossy = .5; c.use_light_tree = True
     beauty(spp); return S
 def beauty(spp, blur=0.):
-    S = bpy.context.scene; c = S.cycles; c.samples = spp; c.max_bounces = 8; c.use_adaptive_sampling = True; c.adaptive_threshold = .02; c.use_denoising = True; c.denoiser = 'OPENIMAGEDENOISE'; c.denoising_use_gpu = True; c.pixel_filter_type = 'BLACKMAN_HARRIS'; c.filter_width = 1.5
+    S = bpy.context.scene; c = S.cycles; c.samples = spp; c.max_bounces = 8; c.use_adaptive_sampling = True; c.adaptive_threshold = .02; c.use_denoising = True; c.denoiser = 'OPENIMAGEDENOISE'; c.denoising_use_gpu = True; c.denoising_prefilter, c.denoising_quality = ('NONE', 'BALANCED') if spp <= 32 else ('ACCURATE', 'HIGH'); c.pixel_filter_type = 'BLACKMAN_HARRIS'; c.filter_width = 1.5
     S.render.use_motion_blur = blur > 0; S.render.motion_blur_shutter = blur or .5; v = S.view_layers[0]; v.use_pass_z = False; v.use_pass_material_index = False; v.use_pass_position = v.use_pass_normal = v.use_pass_diffuse_color = False
     i = S.render.image_settings
     if hasattr(i, 'media_type'): i.media_type = 'IMAGE'
