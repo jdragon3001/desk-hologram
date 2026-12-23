@@ -68,3 +68,11 @@ First measurement on a film never used (long-typing-low-window, camera at keyboa
 
 ## A hand pointing straight at the camera (t14)
 Both misses are depth: read 10-28% too far, sideways 1-2 cm. Even the knuckle row, which is not shortened there, reads 8-12% too far, so the tracker draws that small dark hand too small and no length rule can fix it.
+
+## The open palm, and pinches that never start (06:35, 23 Dec)
+- On the rendered cup (t04) the hologram was never carried: a palm seen edge-on reads .3-.6 turned up instead of 1, so the hand looked like it kept flipping. An open palm turned up at least .3, slow and just under the
+  hologram for about .4 s is now a sign of its own, because typing palms face down. It holds from 0.72 s (true start 0.57). The call uses the same limit. False touches on both film halves did not change.
+- A cupped hand that reads as a fist keeps holding: fingers closing around it are not a release.
+- No hold starts while the tracker has lost the hand (confidence under .5): those were 3 false holds on the typing film, made by an earlier looser "seen open" limit.
+- On the rendered pinch (t03) no hold ever starts. The thumb hides behind the hand, the tracker reads a fist from the first picture, and its pinch point is 2-8 cm too far away. A looser rule would let every fist at a keyboard take hold.
+- Lost and not kept: 25 mm of depth forgiven for holds, one gate for all holds (27 false holds, real holds down to 71-78 of 100), a half-shut pinch.
