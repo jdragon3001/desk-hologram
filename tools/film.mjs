@@ -1,5 +1,5 @@
 // The film, shot by shot, from tools/film.json: [{name, url, from, sec, warm, text, at: {"1.5": "js to run"}}].  node tools/film.mjs [name ...] [--w 1920]
-// Every frame is stepped exactly (tracker and depth are waited for), so a busy computer changes nothing in the picture. Joins with tools/film.sh.
+// Every frame is stepped exactly (tracker and depth are waited for), so a busy computer changes nothing in the picture. Joins with tools/film-join.py.
 import { chromium } from 'playwright-core'; import { spawn } from 'node:child_process'; import fs from 'node:fs'; import { freePort, serverUp } from './port.mjs';
 const only = process.argv.slice(2).filter(x => !x.startsWith('--')), shots = JSON.parse(fs.readFileSync('tools/film.json')).filter(s => !only.length || only.includes(s.name)), port = await freePort(5144), srv = spawn(process.execPath, ['server.mjs', String(port)], { stdio: 'ignore' }), W = 1920, H = 1080; let bad = 0;
 const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-unsafe-webgpu', '--autoplay-policy=no-user-gesture-required', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
