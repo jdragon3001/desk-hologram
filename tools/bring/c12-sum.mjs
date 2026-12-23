@@ -1,0 +1,2 @@
+import fs from 'node:fs'; const r = Array.from({ length: 10 }, (_, i) => { try { return JSON.parse(fs.readFileSync(`out/raw/c12/part${i}.json`)); } catch { console.log('part', i, 'is missing'); return []; } }).flat(), b = r.filter(x => x.bad);
+console.log(r.length + ' combinations, ' + b.length + ' bad'); b.slice(0, 20).forEach(x => console.log(x.f, x.look, x.kind, String(x.bad).slice(0, 160))); process.exit(r.length >= 600 && !b.length ? 0 : 1);

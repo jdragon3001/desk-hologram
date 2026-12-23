@@ -29,3 +29,16 @@ Felt delay limit ~100-110 ms (haptic studies, R); sound under 30 ms feels live (
 ## Order when allowed
 1 thread.js + touch engine + fake room: one finger, one ball (hardest part). 2 live room + light on the desk. 3 real clips, C1-C3. 4 library, import, sound, page. 5 phone video. 6 polish loop.
 Heavy: few agents at once; the first launch had 15 here with 10 other plans and overloaded the Mac.
+
+## Phone video: which method wins so far (solver track, 2026-12-23 03:20)
+Winner so far: **hybrid**, Depth Anything 3 Large for the first guess + sub-pixel tracks + our own bundle adjustment (video/solve.py). It is the only one measured yet; the rivals (DA3 alone, VGGT-1B alone, COLMAP global mapper) are installed and scripted in video/test/bakeoff.sh but have NOT run.
+Measured, one ray-cast 1080p room with exact truth, 2.5 s, 60 degree walk round a desk (not photo-real; the Blender rooms are not there yet):
+| | value | bar |
+|---|---|---|
+| pinned points, camera swim, median / p95 / worst | 0.09 / 0.30 / 0.70 px | p95 < 1.5 |
+| point dropped on our desk plane in frame 1, then watched, median / p95 | 2.5 / 7.6 px | none set |
+| focal length error: network alone / after adjustment | -0.4 % / -0.16 % | |
+| dense depth error, median (size taken out) | 0.7 to 1.5 % | |
+| real size | 1.96 x too big in this made-up room | must be judged on real clips |
+| processor time | 52 s; wall time 8 min on the overloaded Mac, so unknown | under 5 min for 10 s |
+Small 480x270 tests with stand-in depth: tripod p95 0.6 px, pan p95 0.9 px. Real phone clips: none solved yet (queued).

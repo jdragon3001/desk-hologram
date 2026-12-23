@@ -11,7 +11,7 @@ export async function wait(id, onProgress = () => {}) {
 }
 export async function openJob(ctx, id) {
   const base = `/media/jobs/${encodeURIComponent(id)}`, solve = await fetch(`${base}/solve.json`).then(r => { if (!r.ok) throw new Error('This clip is not solved yet.'); return r.json(); });
-  await ctx.source.openClip(`${base}/frames.mp4`, { mirror: false, play: !ctx.params.has('t0') });
+  await ctx.source.openClip(`${base}/frames.mp4`, { mirror: false, play: !ctx.params.has('t0'), max: 1920 });
   const old = ctx.room; ctx.room = createVideoRoom(ctx, base, solve); old?.dispose?.(); ctx.videoJob = { id, solve, base }; await ctx.room.settle(); ctx.bus.emit('video-open', ctx.videoJob); return ctx.room;
 }
 export function createVideoRoom(ctx, base, S) {

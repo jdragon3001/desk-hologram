@@ -131,7 +131,7 @@ def cameras(gray, small, fi, ti, xy, net, W, H, learned):
     if free:
         sig = 2 * s; A = (Rk, tk, f, 0., c, X, ci, pi, uv, dep, w_dep); o0 = ba.solve(*A, iters=8, sigma=sig, f0=fL, w_f=12.); o1 = ba.solve(*A, iters=25, sigma=sig, f0=fL, w_f=6., free_k=True)
         m0, m1 = np.mean(np.log1p((o0[5] / sig) ** 2)), np.mean(np.log1p((o1[5] / sig) ** 2)); rc2 = (c @ c) / o1[2] ** 2; bend = o1[2] * np.sqrt(rc2) * o1[3] * rc2; note(f'lens bend {bend:.1f} px at the corners, fit {m0:.4f} -> {m1:.4f}')
-        if abs(bend) > 3 * s and m1 < .85 * m0: Rk, tk, f, k1, X, e = o1
+        if abs(bend) > 3 * s and m1 < .94 * m0: Rk, tk, f, k1, X, e = o1
     names = np.zeros(len(u), int); names[pi] = tk_id
     # every frame: start between the key frames, line up with the fixed points, then refine all together
     Ra, ta = interp(ks, Rk, tk, F); lut = np.full(max(ti.max(), names.max()) + 1, -1); lut[names] = np.arange(len(names)); p = lut[ti]; q = p >= 0; aci, api, auv = fi[q], p[q], xy[q]

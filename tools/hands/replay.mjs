@@ -14,12 +14,12 @@ export function playback(ctx, rec, file, { latency = .034, size = 1 } = {}) {
 }
 
 // The Blender people (docs/TRUTH.md) in the same form: truth from media/truth/touch, answers from tools/hands/dump.mjs in out/raw/hands/blend.
-import fs from 'node:fs'; import path from 'node:path';
+import { BONE_LEN, PARENT } from '../../src/hands/bones.js'; import fs from 'node:fs'; import path from 'node:path';
 export function blender(root) {
   const T = path.join(root, 'media/truth/touch'), D = path.join(root, 'out/raw/hands/blend'), out = []; if (!fs.existsSync(T)) return out;
   for (const n of fs.readdirSync(T).sort()) { if (!fs.existsSync(`${T}/${n}/truth.json`) || !fs.existsSync(`${D}/${n}.json`)) continue;
-    const J = JSON.parse(fs.readFileSync(`${T}/${n}/truth.json`)), d = JSON.parse(fs.readFileSync(`${D}/${n}.json`)), len = Object.values(J.handLength)[0];
-    out.push({ script: n, blender: true, seed: 1, ball: J.ball.home, centre: J.ball.centre, r: J.ball.radius, desk: J.room.desk.y, size: len / .0921, fov: J.camera.fovY, quat: J.camera.quat, contacts: J.contacts, holds: J.holds, gap: Object.fromEntries(Object.entries(J.hands).map(([s, h]) => [s, h.gap])), truth: {},
+    const J = JSON.parse(fs.readFileSync(`${T}/${n}/truth.json`)), d = JSON.parse(fs.readFileSync(`${D}/${n}.json`)), side = Object.values(J.hands)[0], mean = side.joints.reduce((a, P) => { for (let i = 1; i < 21; i++) a += Math.hypot(...P[i].map((x, k) => x - P[PARENT[i]][k])); return a; }, 0) / side.joints.length;
+    out.push({ script: n, blender: true, seed: 1, ball: J.ball.home, centre: J.ball.centre, r: J.ball.radius, desk: J.room.desk.y, size: mean / BONE_LEN.reduce((a, b) => a + b, 0), fov: J.camera.fovY, quat: J.camera.quat, contacts: J.contacts, holds: J.holds, gap: Object.fromEntries(Object.entries(J.hands).map(([s, h]) => [s, h.gap])), truth: {},
       frames: Array.from({ length: Math.min(J.frames, d.frames.length) }, (_, f) => ({ t: f / J.fps, ms: d.frames[f].ms, J: Object.entries(J.hands).map(([side, h]) => ({ side, apparent: side, p: h.joints[f].flat() })), det: d.frames[f].hands })) }); }
   return out;
 }

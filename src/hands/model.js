@@ -74,7 +74,7 @@ export function fk(pose, geometry, out) {
   }
   // thumb: rest direction out to the side, folding across the palm with curl
   at(out[1], ...MCP[0]);
-  const k = pose.curl[0];
+  const k = pose.curl[0] * .2;      // real thumbs stay out while the fingers curl: measured on films, 40-50 mm from the index tip
   const dir = (o, x, y, z) => { const m = Math.hypot(x, y, z); return at(o, x / m, y / m, z / m).divideScalar(s); };
   dir(p, .62 - .55 * k, .72, .28 + .5 * k); out[2].copy(out[1]).addScaledVector(p, LEN[0][0] * s);
   dir(p, .5 - 1.0 * k, .85, .25 + .4 * k); out[3].copy(out[2]).addScaledVector(p, LEN[0][1] * s);

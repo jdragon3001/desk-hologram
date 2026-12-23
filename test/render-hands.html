@@ -44,8 +44,9 @@ let vt = 0; window.delegate = ready.delegate; window.past = hands.left.past; con
 window.render = async (jobs, keep = 0) => {
   const out = [], pics = [];
   for (const j of jobs) {
-    const rand = rng(j.seed * 31 + 7), dim = rand() < .3, z = -(.42 + .33 * rand()), home = V((rand() - .5) * .2, -.09 + .1 * rand() + z * .1, z), r = [.06, .085, .11][j.seed % 3], y = home.y - r - .06;
+    const rand = rng(j.seed * 31 + 7), dim = rand() < .3, z = -(.42 + .33 * rand()), home = V((rand() - .5) * .2, -.09 + .1 * rand() + z * .1, z), r = [.06, .085, .11][j.seed % 3], y0 = home.y - r - .06; let y = y0;
     const body = { pos: home.clone(), home, radius: r, scale: 1 }, ctx = { t: 0, dt: 1 / 30, camera, host: { bodies: [body] }, room: { desk: { y } } }, H = createSyntheticHands(ctx, j.script, { noise: 0, seed: j.seed, side: j.seed % 2 ? 'left' : 'right', loop: false });
+    if (!/typing|drinking/.test(j.script)) { const c2 = { ...ctx, t: 0 }, G = createSyntheticHands(c2, j.script, { noise: 0, seed: j.seed, side: j.seed % 2 ? 'left' : 'right', loop: false }); let low = 9; for (let i = 0; i < 400 && !G.done; i++) { c2.t = i / 30; G.update(); for (const h of G.list) for (const q of h.joints) low = Math.min(low, q.y); } y = Math.min(y0, low - .035); }   // no hand comes up through the desk
     const e = await room(ROOMS[j.seed % 4]); scene.background = e.t; scene.environment = e.e; scene.backgroundBlurriness = .03; scene.backgroundRotation.y = scene.environmentRotation.y = rand() * 6.28; renderer.toneMappingExposure = dim ? .35 : .9; desk.position.set(0, y, home.z); sun.position.copy(home).add(V((rand() - .5) * 2, 1.2, .3 + rand())); sun.target.position.copy(home); sun.intensity = 1 + 2 * rand(); sun.color.setHSL(.08, .5 * rand(), .8);
     for (const h of Object.values(hands)) h.mesh.material.color.set(SKIN[(rand() * 5) | 0]);
     const rec = { ...j, ball: home.toArray(), r, desk: y, dim, frames: [] }; vt += 2;           // a gap, so the tracker starts afresh

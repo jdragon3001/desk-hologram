@@ -10,12 +10,17 @@ Picture: the stage plate (dark red desk, true depth). Errors: median over pixels
 | MoGe-2 small | 560x420 | 156 (184) | 3.7% | 1.4% (5.2%) | learning pick so far; points, normals |
 | DepthPro2 focal | 672x384 | 29 (40) | - | - | says 30.5 deg vertical, true 45; picture was stretched to fit |
 | Metric3D small | 616x336 | 76 (85) | 43.5% | 44.5% (70.7%) | probably fed wrongly here (canonical focal, 0-255 input); not a fair loss |
-| Depth Anything V3 small | 574x322 | fails | | | ResizeBicubic shader is invalid in this onnxruntime; retry with that node on the CPU pending |
-| Depth Anything V2 metric indoor | 574x322 | fails | | | WebGPU buffer error, retry pending |
-| DepthPro2-S | 672x384 | not run | | | harness bug (missing focal input), fixed, retry pending |
+| Depth Anything V3 small | 574x322 | fails | | | ResizeBicubic shader is invalid in this onnxruntime; not retried: dropped to free the shared queue |
+| Depth Anything V2 metric indoor | 574x322 | fails | | | WebGPU buffer error, not retried |
+| DepthPro2-S | 672x384 | not run | | | harness bug (missing focal input), fixed, never run |
 
 Limits of this table: ONE picture, on a shared Mac. 18 NYUv2 pictures with Kinect depth are ready in media/truth/room (`tools/room/nyu.py`) and not run yet.
 The MoGe run in the table was stretched from 16:9 to 4:3; the app letterboxes instead, which is not measured yet.
+
+So the pick is "works and good enough", not "beat every rival": three candidates never got a fair run.
+
+## In the app, stage plate only (view.mjs, 01:37)
+Desk y -0.356 (true -0.350), pitch -13.4 deg (true -12), fov 47.4 (true 45), depth 5.2% small overall, shape error 2.9% median / 8.5% at 90%. Seen by eye: ball cut out along its edge, mug clean.
 
 ## Design
 1. Learn: 18 frames, median colour, MoGe-2 on it twice (plain and flipped), sharpened to the picture's edges.

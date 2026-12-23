@@ -44,6 +44,9 @@ export function understand(d, w, h, fov, { col = null, skip = null } = {}) {
   for (let Y = 0, i = 0; Y < H; Y++) for (let X = 0; X < W; X++, i++) { const x = X * st, y = Y * st, z = d[y * w + x], j = i * 3; P[j] = ((x + .5) / w * 2 - 1) * tx * z; P[j + 1] = (1 - (y + .5) / h * 2) * ty * z; P[j + 2] = -z;
     const e = Math.max(Math.abs(d[y * w + Math.min(w - 1, x + 4)] - z), Math.abs(d[Math.min(h - 1, y + 4) * w + x] - z)) / z; wt[i] = z < 8 && e < .12 && !skip?.[y * w + x] ? 1 : 0; }
   let { up, score } = gravity(N, wt);
+  // looking down: one near surface fills the picture and faces the camera. That is a desk from above, not a wall 60 cm away.
+  { let m = [0, 0, 0], c = 0, f = 0; const zs = []; for (let i = 0; i < M; i++) if (wt[i]) { c++; if (n[i * 3 + 2] > .85) { f++; m[0] += n[i * 3]; m[1] += n[i * 3 + 1]; m[2] += n[i * 3 + 2]; } if (i % 7 === 0) zs.push(-P[i * 3 + 2]); }
+    zs.sort((a, b) => a - b); const flat = zs[zs.length * .9 | 0] / zs[zs.length * .1 | 0]; if (c > .4 * M && f > .65 * c && zs[zs.length >> 1] < 1.1 && flat < 1.7) { up = norm(m); if (Math.hypot(up[0], up[1]) < .25) up = norm([0, Math.max(.02, up[1]), up[2]]); } }
   // ---- desk: the strongest level surface under the camera and within reach
   const area = i => { const j = i * 3, z = -P[j + 2], c = Math.abs(n[j] * P[j] + n[j + 1] * P[j + 1] + n[j + 2] * P[j + 2]) / Math.hypot(P[j], P[j + 1], P[j + 2]); return px * z * z / Math.max(.12, c); };
   let desk = null; const inl = new Float32Array(M);
@@ -56,6 +59,8 @@ export function understand(d, w, h, fov, { col = null, skip = null } = {}) {
     if (!pl.px || pl.px < .012 * M) { desk = null; break; }
     desk = { ...pl, share: pl.px / M }; if (pl.px > .05 * M) up = pl.n; else { desk.n = up; desk.h = 0; let W0 = 0; for (let i = 0, j = 0; i < M; i++, j += 3) if (inl[i]) { desk.h += inl[i] * (P[j] * up[0] + P[j + 1] * up[1] + P[j + 2] * up[2]); W0 += inl[i]; } desk.h /= W0; }
   }
+  // straight down there is no real "roll": drop the sideways part (under 6 degrees), so that right in the picture stays right in the world
+  if (Math.hypot(up[0], up[1]) < .1) { up = norm([0, Math.max(.002, up[1]), up[2]]); if (desk) { let s = 0, q = 0; for (let i = 0, j = 0; i < M; i++, j += 3) if (inl[i]) { s += inl[i] * (P[j] * up[0] + P[j + 1] * up[1] + P[j + 2] * up[2]); q += inl[i]; } desk.h = s / q; } }
   const { pitch, roll } = poseOf(up), k = camOf(w, h, fov, pitch, roll), o = [0, 0, 0], world = (i, q) => toWorld(k, P[i * 3], P[i * 3 + 1], P[i * 3 + 2], q), y0 = desk ? desk.h : null;
   let D = null;
   if (desk) { const pts = []; let A = 0; for (let i = 0; i < M; i++) if (inl[i]) { world(i, o); if (Math.abs(o[1] - y0) < .01 + .015 * -P[i * 3 + 2]) { pts.push([o[0], o[2]]); A += area(i); } }
@@ -64,6 +69,7 @@ export function understand(d, w, h, fov, { col = null, skip = null } = {}) {
     for (const [q, v] of cells) if (v.length < 3) cells.delete(q); let big = []; const seen = new Set(); for (const q of cells.keys()) { if (seen.has(q)) continue; const part = [], todo = [q]; seen.add(q); while (todo.length) { const c = todo.pop(); part.push(...cells.get(c)); for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) { const e = c + a * 4096 + b; if (cells.has(e) && !seen.has(e)) { seen.add(e); todo.push(e); } } } if (part.length > big.length) big = part; }
     const hu = hull(big); if (big.length > .01 * M && hu.length > 2) { let a2 = 0, cx = 0, cz = 0; for (let i = 0, j = hu.length - 1; i < hu.length; j = i++) { const c = hu[j][0] * hu[i][1] - hu[i][0] * hu[j][1]; a2 += c; cx += (hu[j][0] + hu[i][0]) * c; cz += (hu[j][1] + hu[i][1]) * c; } const ar = Math.abs(a2 / 2);
       if (ar > .025) D = { y: y0, polygon: hu, center: [cx / (3 * a2), cz / (3 * a2)], area: ar, share: big.length / M, confidence: clamp(big.length / M * 8, 0, 1) * clamp(ar / .12, .3, 1) }; } }
+  if (D && D.confidence < .2) D = null;                 // scraps of level surface between clutter: better in the air than on a guess
   const ray = [0, 0, 0], rayAt = (x, y) => rayDir(k, (x + .5) / w, (y + .5) / h, ray);
   if (D) for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { rayAt(x, y); if (ray[1] > -.02) continue; const z = D.y / ray[1], v = d[y * w + x], e = Math.abs(v - z) * -ray[1], tol = .009 + .011 * z; if (z < 4 && e < tol) d[y * w + x] = z + (v - z) * step(e, tol * .65, tol) ; }
   // ---- walls
@@ -85,10 +91,10 @@ export function understand(d, w, h, fov, { col = null, skip = null } = {}) {
 // a free place: on the desk, well inside the picture with room above, not on top of things; or in the air in front of what is there
 export function spotOf(d, k, D, half = .13) {
   const see = (x, y, z) => { const vy = y * k.c + z * k.s, vz = -y * k.s + z * k.c, X = k.cr * x + k.sr * vy, Y = -k.sr * x + k.cr * vy; return vz < -.1 ? [(X / -vz / k.tx + 1) / 2, (1 - Y / -vz / k.ty) / 2, -vz] : null; };
-  if (D) { const cell = .03, G = new Map(), o = [0, 0, 0]; for (let y = 0; y < k.h; y += 2) for (let x = 0; x < k.w; x += 2) { const z = d[y * k.w + x]; if (z > 2.6) continue; rayDir(k, (x + .5) / k.w, (y + .5) / k.h, o); const H = o[1] * z - D.y; if (H < .025 || H > .5) continue; const q = Math.round(o[0] * z / cell) * 1000 + Math.round(-o[2] * z / cell); G.set(q, Math.max(G.get(q) ?? 0, H)); }
-    let best = null, bs = -1e9; for (let z = -.3; z > -1.7; z -= .03) for (let x = -.9; x <= .9; x += .03) { if (!inPoly(D.polygon, x, z)) continue; const a = see(x, D.y, z), b = see(x, D.y + .27, z); if (!a || !b || a[1] > .93 || a[0] < .16 || a[0] > .84) continue; const e = edgeDist(D.polygon, x, z);
-      let block = 0; for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) { const r = Math.hypot(i, j) * cell; if (r > half) continue; const H = G.get((Math.round(x / cell) + i) * 1000 + Math.round(-z / cell) + j); if (H) block += H * (1.3 - r / half); }
-      const s = -2.2 * Math.abs(a[0] - .5) - 1.1 * Math.abs(-z - .72) - 5 * Math.max(0, .07 - b[1]) - 3 * Math.max(0, .08 - e) - Math.min(3, block * 3) - .6 * Math.max(0, .55 - a[1]); if (s > bs) { bs = s; best = [x, D.y, z]; } }
+  if (D) { const cell = .03, G = new Map(), o = [0, 0, 0]; for (let y = 0; y < k.h; y += 2) for (let x = 0; x < k.w; x += 2) { const z = d[y * k.w + x]; if (z > 2.6) continue; rayDir(k, (x + .5) / k.w, (y + .5) / k.h, o); const H = o[1] * z - D.y; if (H < .025 || H > .5) continue; const q = Math.round(o[0] * z / cell) * 1000 + Math.round(-o[2] * z / cell) + 400; G.set(q, Math.max(G.get(q) ?? 0, H)); }
+    let best = null, bs = -1e9; for (let z = .6; z > -1.7; z -= .03) for (let x = -.9; x <= .9; x += .03) { if (!inPoly(D.polygon, x, z)) continue; const a = see(x, D.y, z), b = see(x, D.y + .27, z); if (!a || !b || a[1] > .93 || a[0] < .16 || a[0] > .84) continue; const e = edgeDist(D.polygon, x, z);
+      let block = 0; for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) { const r = Math.hypot(i, j) * cell; if (r > half) continue; const H = G.get((Math.round(x / cell) + i) * 1000 + Math.round(-z / cell) + j + 400); if (H) block += H * (1.3 - r / half); }
+      const s = -2.2 * Math.abs(a[0] - .5) - 1.1 * Math.abs(a[2] - .72) - 5 * Math.max(0, .07 - b[1]) - 3 * Math.max(0, .08 - e) - Math.min(3, block * 3) - .6 * Math.max(0, .55 - a[1]); if (s > bs) { bs = s; best = [x, D.y, z]; } }
     if (best) return { mode: 'desk', pos: best, score: bs }; }
   let best = null, bs = -1e9; const o = [0, 0, 0]; for (const u of [.5, .42, .58, .34, .66, .27, .73]) for (const v of [.5, .42, .58]) { let m = []; for (let a = -.08; a <= .081; a += .04) for (let b = -.1; b <= .11; b += .05) { const x = clamp((u + a) * k.w | 0, 0, k.w - 1), y = clamp((v + b) * k.h | 0, 0, k.h - 1); m.push(d[y * k.w + x]); } m.sort((a, b) => a - b); const z = clamp(m[2] * .72, .32, .62), s = Math.min(m[2], 1.2) - 1.1 * Math.abs(u - .5) - Math.abs(v - .5); if (s > bs) { bs = s; rayDir(k, u, v, o); best = [o[0] * z, o[1] * z, o[2] * z]; } }
   return { mode: 'air', pos: best };

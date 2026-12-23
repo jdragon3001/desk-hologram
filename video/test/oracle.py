@@ -9,6 +9,12 @@ def ingest(*a):
     r = ing(*a); w, h = size(r[0][0].shape[1], r[0][0].shape[0])
     for i, f in enumerate(r[0]): idx[zlib.crc32(cv2.resize(f, (w, h), interpolation=cv2.INTER_AREA)[..., ::-1].tobytes())] = i
     return r
+def known(col):
+    w, h = size(col[0].shape[1], col[0].shape[0])
+    for i, f in enumerate(col): idx[zlib.crc32(cv2.resize(f, (w, h), interpolation=cv2.INTER_AREA)[..., ::-1].tobytes())] = i
+old = solve.straighten
+def straighten(S, col, *a): old(S, col, *a); known(col)
+solve.straighten = straighten
 def run(net, rgb, w2c=None, K=None):
     ids = [idx[zlib.crc32(np.ascontiguousarray(i).tobytes())] for i in rgb]; h, w = rgb[0].shape[:2]; f = T['f'] * w / T['w']; D, P = [], []
     for i in ids:

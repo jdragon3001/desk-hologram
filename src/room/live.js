@@ -21,7 +21,7 @@ void main(){ vec3 f = (S(F, vUv + px * vec2(.25, .25)) + S(F, vUv + px * vec2(-.
   float z = zb, wn = 0., cov = 0., wt = 0.;
   if (hasLive > .5) { float zn = 0.; for (int y = -3; y <= 3; y++) for (int x = -3; x <= 3; x++) { vec2 u = (floor(vUv / lpx) + .5 + vec2(x, y) * 1.5) * lpx; vec4 g = texture(G, u); vec3 q = g.rgb - f; float w = exp(-dot(q, q) * 90. - float(x * x + y * y) * .09) + 1e-5; wt += w; if (g.a > .25) { wn += w; zn += w * texture(L, u).r; } } cov = wn / wt; if (wn > 0.) z = zn / wn; }
   float solid = hasLive > .5 ? step(.9, texture(G, vUv).a) : 0.;
-  bool near = z < zb * (was > .5 ? .985 : .965), differs = s > (was > .5 ? .55 : 1.);
+  bool near = z < zb * (was > .5 ? .985 : .965) || z > zb * (was > .5 ? 1.04 : 1.07), differs = s > (was > .5 ? .55 : 1.);
   float on = near && (differs || solid > .5) && cov > (was > .5 ? .3 : .45) ? 1. : 0.;
   if (on > .5 && was > .5 && abs(p.y - z) < .06 * z) z = mix(p.y, z, .3);
   o = vec4(on, on > .5 ? z : zb, clamp(s, 0., 4.) * .25, s); }`;

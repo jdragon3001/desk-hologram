@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 globalThis.location = { search: '', origin: 'http://x' };
 const { createBus } = await import('../../src/core/bus.js'), { createHost } = await import('../../src/holo/host.js'), { addDynamic } = await import('../../src/holo/registry.js');
-const { createSyntheticHands, SCRIPTS } = await import('../../src/hands/synthetic.js'), { createTouch } = await import('../../src/touch/index.js');
+const { createSyntheticHands, SCRIPTS, rng } = await import('../../src/hands/synthetic.js'), { createTouch } = await import('../../src/touch/index.js');
 export async function world({ r = .11, fps = 60, home = new THREE.Vector3(0, -.05, -.6), desk = -.21, seed = 1, fov = 50, pitch = -.2, quat } = {}) {
   addDynamic({ id: 'ball', radius: r, create: () => ({ object: new THREE.Object3D(), update() {} }) });
   const camera = new THREE.PerspectiveCamera(fov, 16 / 9, .02, 30); camera.rotation.x = pitch; if (quat) camera.quaternion.fromArray(quat); camera.updateMatrixWorld(true); camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
@@ -15,6 +15,7 @@ export async function world({ r = .11, fps = 60, home = new THREE.Vector3(0, -.0
 export async function run(script, { n = 100, noise = 1, fps = 60, r, seed = 1, v } = {}) {
   let ok = 0, ms = 0, frames = 0; const why = {}, off = {}, stats = [];
   for (let i = 0; i < n; i++) {
+    Math.random = rng(seed * 7919 + i);       // the hologram's own floating, the same every run
     const ctx = await world({ fps, r: r ?? [.06, .085, .11][i % 3], seed: 1 + i }), B = ctx.body; for (let k = 0; k < 40; k++) ctx.host.update();
     const H = ctx.hands = createSyntheticHands(ctx, script, { noise, seed: seed * 1000 + i, side: i % 2 ? 'left' : 'right', loop: false }); ctx.dt = 1 / fps;
     if (script === 'callback') { B.pos.set(i % 4 < 2 ? .38 : -.38, .02, -.85); B.vel.set(0, 0, 0); B.free = 3; }

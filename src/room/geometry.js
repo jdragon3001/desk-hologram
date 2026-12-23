@@ -32,11 +32,11 @@ export function heightField(d, k, y0, cell = .02, half = 1.6) {
   const n = Math.round(2 * half / cell), g = new Float32Array(n * n).fill(-1e9), o = [0, 0, 0];
   for (let y = 0; y < k.h; y++) for (let x = 0; x < k.w; x++) {
     const z = d[y * k.w + x]; if (!(z > .1 && z < 3.2)) continue;
-    rayDir(k, (x + .5) / k.w, (y + .5) / k.h, o); const X = Math.floor((o[0] * z + half) / cell), Z = Math.floor(-o[2] * z / cell), H = o[1] * z;
+    rayDir(k, (x + .5) / k.w, (y + .5) / k.h, o); const X = Math.floor((o[0] * z + half) / cell), Z = Math.floor((.8 - o[2] * z) / cell), H = o[1] * z;
     if (X >= 0 && X < n && Z >= 0 && Z < n && H < y0 + .6 && H > g[Z * n + X]) g[Z * n + X] = H;
   }
   return hfOf({ g, n, cell, half });
 }
 export function hfOf({ g, n, cell, half }) {
-  return { g, n, cell, half, at(x, z) { const X = Math.floor((x + half) / cell), Z = Math.floor(-z / cell); const v = X >= 0 && X < n && Z >= 0 && Z < n ? g[Z * n + X] : -1e9; return v > -1e8 ? v : -1e9; } };
+  return { g, n, cell, half, at(x, z) { const X = Math.floor((x + half) / cell), Z = Math.floor((.8 - z) / cell); const v = X >= 0 && X < n && Z >= 0 && Z < n ? g[Z * n + X] : -1e9; return v > -1e8 ? v : -1e9; } };
 }

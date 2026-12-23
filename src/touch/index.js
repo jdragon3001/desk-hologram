@@ -9,8 +9,8 @@ export const FEEL = {
   viewSlack: .010,                         // distance along the line of sight is the least sure: forgive this much
   pokeIn: .13, pokeAgain: .22, pokeDeep: .02,            // m/s of its own towards the middle; quiet time per hand and body
   pinchOn: .74, pinchOff: .5, pinchReach: .022,
-  gripOn: .62, gripOff: .34, gripReach: .012,
-  dwell: .055, letGo: .1,                  // two and three camera frames; a hand moving fast lets go at once
+  gripOn: .62, gripOff: .34, gripEase: .5, gripReach: .012,
+  dwell: .055, letGo: .1, swing: .08,                  // two and three camera frames; a hand moving fast lets go at once
   cupUp: .55, cupOff: .2, cupDwell: .2, cupDrop: .5,
   throwAt: .6, depthDoubt: .18, throwBack: .16,             // m/s; how far back to look for the real speed of the hand
   callOpen: .5, callStill: .2, callAway: .3, callHome: .8,   // seconds of open palm: when it is away / when it is at home
@@ -197,10 +197,11 @@ export function createTouch(ctx) {
       const pin = h.pinch.firm ?? h.pinch.strength, firm = g.mode === 'pinch' ? Math.max(pin, h.grip) : g.mode === 'grab' ? h.grip : 1; if (firm > .7) g.loose = 0; else if (firm < .62) g.loose ||= t;
       if (g.mode === 'pinch') { { const o = h.pinch.gap ?? 0; g.open = o < g.open ? o : g.open + (o - g.open) * Math.min(1, dt / 2.5); } bad = pin < (S.two ? .3 : F.pinchOff) && (h.pinch.gap ?? 1) > g.open + .011 && h.grip < .72 || (g.rush > .7 && pin < .58 && h.grip < .6);   // fingers opening in a fast move: a throw, do not wait
         }
-      else if (g.mode === 'grab') bad = h.grip < F.gripOff || (g.rush > .7 && h.grip < .5);
+      else if (g.mode === 'grab') { g.tight = Math.max(h.grip, (g.tight ?? h.grip) * Math.exp(-dt / 5)); bad = h.grip < Math.max(F.gripOff, g.tight * F.gripEase) || (g.rush > .7 && h.grip < .5); }   // a resting hand stays half closed, so letting go is judged against how tight it was;
       else { a.copy(B.pos).sub(P.pos); bad = P.up < F.cupOff || P.vel.y < -F.cupDrop || a.length() > B.radius + .1 || h.grip > .92; }
       g.bad = bad ? g.bad + dt : 0; point(g, a); if (!(h.lost > .045)) g.trail.push({ t, p: a.clone().add(P.pos).multiplyScalar(.5) }); while (g.trail.length > 1 && t - g.trail[0].t > .5) g.trail.shift();
-      g.last.copy(a); g.lastV.copy(P.vel); if (g.bad >= (g.rush > .7 && !S.two ? .03 : F.letGo)) drop(B, S, g, t); 
+      g.last.copy(a); g.lastV.copy(P.vel); const rising = s.speed > .5 && s.speed > (g.slow ?? 0) * 1.15; g.slow = (g.slow ?? s.speed) + (s.speed - (g.slow ?? s.speed)) * Math.min(1, dt / .05);
+      const wait = g.rush > .7 && !S.two ? .03 : F.letGo; if (g.bad >= wait + (rising ? F.swing : 0)) drop(B, S, g, t);      // still speeding up: a throw in the making, let it reach its peak
     }
     if (!S.grips.length) { if (!S.palms) { B.stretch.amount = 0; S.two = null; } return; }
     if (S.grips.length >= 2) { // both hands: move by the middle, turn by the line between them, stretch by its length

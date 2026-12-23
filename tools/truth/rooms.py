@@ -117,7 +117,7 @@ def daylight(v):
     outside('x0', -1.9, -.6, .1, 1.5, 1.35, (.72, .86, 1), 3.4, 120, None); sun((.75, .42, -.55), 3.2, (1, .87, .7))
     model('Shelf_01', (1.55, -2.52, FLOOR), math.pi, 1.95); model('sofa_02', (-.15, -2.2, FLOOR), math.pi, .72); model('potted_plant_01', (-1.45, -2.25, FLOOR), .4, 1.3); model('hanging_picture_frame_01', (-.1, -2.69, .35), math.pi, .75); model('hanging_picture_frame_02', (.72, -2.69, .5), math.pi, .4)
     model('book_encyclopedia_set_01', (1.52, -2.5, -.05), math.pi, .2)
-    model('fancy_picture_frame_01', (.95, .45, .5), 0, .42); model('potted_plant_04', (.55, .24, 0), .3, .24); model('desk_lamp_arm_01', (-.6, .16, 0), 2.2, .55); model('stationery_supplies', (.36, .27, 0), .2, .16); model('binder_notebook', (-.44, -.08, 0), .25); mug((.33, .04, 0), (.75, .74, .7), -.6); book((.62, -.04), .2, col=(.62, .2, .12)); book((.625, -.045), .33, (.13, .2, .018), (.1, .22, .3), .024); model('round_spectacles', (-.2, .18, 0), .6)
+    model('fancy_picture_frame_01', (.95, .45, .5), 0, .42); model('potted_plant_04', (.55, .24, 0), .3, .24); model('desk_lamp_arm_01', (-.6, .16, 0), 2.2, .55); model('binder_notebook', (-.44, -.08, 0), .25); mug((.33, .04, 0), (.75, .74, .7), -.6); book((.62, -.04), .2, col=(.62, .2, .12)); book((.625, -.045), .33, (.13, .2, .018), (.1, .22, .3), .024); model('round_spectacles', (-.2, .18, 0), .6)
     return dict(desk=(w, d), walls=P, exposure=1.05, look=(0, 0))
 def evening(v):
     wd = mat('varnish', tex='dark_wood', size=1.2, rough=.32, coat=.7, coatrough=.1, tint=(1.05, .9, .74), val=1.5, sat=.72); w, d = 1.6, .85; desk(w, d, wd, .04, wd)
@@ -133,7 +133,7 @@ def office(v):
     P = shell(-2.6, 2.4, -3.2, .6, 1.85, mat('wall', tex='beige_wall_001', size=2.2, rough=.9, sat=.5, val=1.2), mat('floor', tex='concrete_wall_003', size=2.4, rough=.6, val=.7), mat('ceil', (.82, .82, .8), .9))
     for x, y in ((-1.1, -.7), (1.0, -.7), (-1.1, -2.2), (1.0, -2.2)): box('panel', (x - .3, y - .3, 1.835), (x + .3, y + .3, 1.849), mat('panel', (.95, 1, .97), .5, emit=9)); area((x, y, 1.82), (x, y, 0), .6, 17, (.94, 1, .96), name='panel')
     model('drawer_cabinet', (-1.5, -2.93, FLOOR), math.pi, 1.6); model('steel_frame_shelves_01', (.5, -2.85, FLOOR), math.pi / 2 * 0, 1.9); model('potted_plant_02', (1.75, -2.6, FLOOR), .3, 1.1); model('wall_clock', (-.35, -3.18, .85), math.pi, .32); model('dining_chair_02', (-.6, -1.9, FLOOR), .7)
-    monitor((.42, .24), -.35, glow=(.7, .8, 1), power=.55); keyboard((.12, -.02), -.05); model('office_notepads', (-.5, .1, 0), .1, keep=(0,)); mug((-.3, .2, 0), (.08, .1, .16), 1.2); model('stationery_supplies', (-.62, .3, 0), .5, .16); paper((-.42, -.15), .12); paper((-.38, -.12), -.06, col=(.8, .8, .72)); model('vintage_stapler', (-.2, .02, 0), .8); model('plastic_thermos', (-.75, .22, 0), .4, .24)
+    monitor((.42, .24), -.35, glow=(.7, .8, 1), power=.55); keyboard((.12, -.02), -.05); model('office_notepads', (-.5, .1, 0), .1, keep=(0,)); mug((-.3, .2, 0), (.08, .1, .16), 1.2); paper((-.42, -.15), .12); paper((-.38, -.12), -.06, col=(.8, .8, .72)); model('vintage_stapler', (-.2, .02, 0), .8); model('plastic_thermos', (-.75, .22, 0), .4, .24)
     return dict(desk=(w, d), walls=P, exposure=.62, look=(0, 0))
 def red(v):
     wd = mat('varnish', tex='dark_wood', size=1.1, rough=.28, coat=.8, coatrough=.12, tint=(1.05, .86, .7), val=1.3, sat=.7); w, d = 1.7, .9; desk(w, d, wd, .04, wd)

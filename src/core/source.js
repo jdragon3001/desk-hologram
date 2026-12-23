@@ -14,8 +14,8 @@ export async function createSource(ctx) {
   const qs = new THREE.Scene(); qs.add(quad); const qc = new THREE.Camera();
   let g = src.small.getContext('2d'), n = 0, dirty = false, tag = 0, mt = 0, stream = null;
   const arm = () => { const my = ++tag; const f = (_, m) => { if (my !== tag) return; dirty = true; mt = m.mediaTime; video.requestVideoFrameCallback(f); }; video.requestVideoFrameCallback(f); };
-  function size() {
-    const vw = video.videoWidth || 1280, vh = video.videoHeight || 720, k = Math.min(1, 1280 / Math.max(vw, vh));
+  let cap = 1280; function size() {
+    const vw = video.videoWidth || 1280, vh = video.videoHeight || 720, k = Math.min(1, cap / Math.max(vw, vh));
     src.w = Math.round(vw * k / 2) * 2; src.h = Math.round(vh * k / 2) * 2;
     src.ring.forEach(r => r.rt.dispose());
     src.ring = Array.from({ length: N }, () => ({ id: -1, time: 0, rt: new THREE.WebGLRenderTarget(src.w, src.h, { type: THREE.HalfFloatType, depthBuffer: false }) }));
@@ -24,7 +24,7 @@ export async function createSource(ctx) {
   }
   const ready = () => new Promise((ok, no) => { if (video.readyState >= 2) ok(); else { video.addEventListener('loadeddata', ok, { once: true }); video.addEventListener('error', () => no(new Error('This video cannot be played.')), { once: true }); } });
   const drop = () => { stream?.getTracks().forEach(t => t.stop()); stream = null; };
-  src.openCamera = async deviceId => {
+  src.openCamera = async deviceId => { cap = 1280;
     drop(); src.error = null;
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { deviceId: deviceId ? { exact: deviceId } : undefined, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60, min: 24 } } })
@@ -34,7 +34,7 @@ export async function createSource(ctx) {
       src.kind = 'camera'; src.mirror = settings.mirror ?? true; size(); arm(); bus.emit('source', src);
     } catch (e) { src.kind = 'none'; src.error = e.name || String(e); bus.emit('source-error', src); }
   };
-  src.openClip = async (url, { mirror = false, play = true } = {}) => {
+  src.openClip = async (url, { mirror = false, play = true, max = 1280 } = {}) => { cap = max;
     drop(); src.error = null; src.exact = undefined; video.srcObject = null; video.src = url;
     try { await ready(); if (play) await video.play().catch(() => {}); src.kind = 'clip'; src.mirror = mirror; size(); arm(); dirty = true; bus.emit('source', src); }
     catch (e) { src.kind = 'none'; src.error = e.message; bus.emit('source-error', src); }
