@@ -15,7 +15,7 @@ http.createServer(async (req, res) => {
   if (!['localhost', '127.0.0.1'].includes(h) || (o && !/^http:\/\/(localhost|127\.0\.0\.1)(:|$)/.test(o))) { res.writeHead(403); return res.end(); }
   const r = routes.find(r => r.m === req.method && (url.pathname === r.p || (r.p.endsWith('*') && url.pathname.startsWith(r.p.slice(0, -1)))));
   if (r) { try { await r.f(req, res, url); } catch (e) { console.error(e); if (!res.headersSent) res.writeHead(500, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: String(e.message || e) })); } return; }
-  let f = path.normalize(path.join(root, decodeURIComponent(url.pathname))); if (!(f === root || f.startsWith(root + path.sep)) || f.includes('/.')) { res.writeHead(403); return res.end(); }
+  let f = path.normalize(path.join(root, decodeURIComponent(url.pathname))); if (!(f === root || f.startsWith(root + path.sep)) || f.slice(root.length).includes('/.')) { res.writeHead(403); return res.end(); }
   if (url.pathname === '/') f = path.join(root, 'index.html');
   // COMMITTED=src/render,src/touch: serve those folders as last committed, so a test is not broken by someone's half-made edit
   const rel = path.relative(root, f); if (/\.js$/.test(f) && (process.env.COMMITTED ?? '').split(',').some(d => d && rel.startsWith(d + '/'))) try { const b = execFileSync('git', ['show', 'HEAD:' + rel], { cwd: root, maxBuffer: 1e8 }); res.writeHead(200, { 'content-type': 'text/javascript' }); return res.end(b); } catch {}
