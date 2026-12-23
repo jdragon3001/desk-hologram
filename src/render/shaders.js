@@ -84,14 +84,14 @@ void main(){
     e *= luma(uTot) / (w * PI); E = mix(E, e, m.x); dir = mix(dir, vec3(q.x, h, q.y), m.x); }
   vec3 tl = uMain.xyz - p; float dist = length(tl); tl /= dist + 1e-5; float ang = clamp(uMain.w / dist, .05, 1.2), vis = 1.;
   if (luma(E) > 1e-5) { if (fore < .5) { vis = sphereBlock(p, tl, dist, ang); if (m.x > .05) vis *= mix(1., march(p + vec3(0, .004, 0), uMain.xyz, ign(gl_FragCoord.xy)), .85 * m.x); } }
-  float solid = 0.; if (uSolidOn > .5 && fore < .5) { vec2 su = (p.xz - uSolidBox.xy) / uSolidBox.z * vec2(.5, -.5) + .5; if (all(greaterThan(su, vec2(0.))) && all(lessThan(su, vec2(1.)))) { vec2 s = texture(tSolid, su).rg; solid = max(s.r * .8, s.g * .55) * smoothstep(.05, .0, abs(p.y - uSolidBox.w)); } }
+  float solid = 0.; if (uSolidOn > .5 && fore < .5) { vec2 su = (p.xz - uSolidBox.xy) / uSolidBox.z * vec2(.5, -.5) + .5; if (all(greaterThan(su, vec2(0.))) && all(lessThan(su, vec2(1.)))) { vec2 s = texture(tSolid, su).rg; vec2 q = su * 2. - 1.; solid = max(s.r * .8, s.g * .55) * smoothstep(.05, .0, abs(p.y - uSolidBox.w)) * smoothstep(1., .7, length(q)); } }
   vec3 dv = transpose(uCamW) * normalize(dir + 1e-5);
   o = vec4(E, vis); o1 = vec4(S * mix(vis, 1., .3), solid); o2 = vec4(dv.xy, m.x, hand);
 }`;
 
 // The relit room at camera size
 export const ROOM = CAM + /* glsl */`
-uniform sampler2D tV, tClean, tLow, tLow2, tE, tS, tI, tG, tTop, tMir, tMirB; uniform vec2 uPx; uniform sampler2D tAvg; uniform float uLight, uGloss, uPatch, uGridOn, uExpo; uniform vec4 uTop; uniform vec3 uTot;
+uniform sampler2D tV, tClean, tLow, tLow2, tE, tS, tI, tG, tTop, tTopW, tMir, tMirB; uniform vec2 uPx; uniform sampler2D tAvg; uniform float uLight, uGloss, uPatch, uGridOn, uExpo; uniform vec4 uTop; uniform vec3 uTot;
 #define uRoomA texture(tAvg, vec2(.5))
  uniform mat4 uMirM; uniform float uDeskY; uniform vec4 uFoot;
 vec4 bilat(sampler2D t, vec2 uv, float z){                                                       // half size to full size without leaking over edges
@@ -107,7 +107,8 @@ void main(){
   vec3 k = vec3(.3333); float l0 = dot(C, k), hx = dot(texture(tClean, vUv + vec2(uPx.x, 0)).rgb - texture(tClean, vUv - vec2(uPx.x, 0)).rgb, k), hy = dot(texture(tClean, vUv + vec2(0, uPx.y)).rgb - texture(tClean, vUv - vec2(0, uPx.y)).rgb, k);
   float hp = (l0 - luma(texture(tLow, vUv).rgb)) / (l0 + luma(texture(tLow, vUv).rgb) + .01), rel = clamp(-dot(vec2(hx, hy), inf.xy) / (l0 + .02), -.5, .5) * 1.1;
   vec3 p = world(vUv, z); float patchK = 0.;
-  if (desk > .01 && uGridOn > .5) { vec2 t = (p.xz - uTop.xy) / uTop.z * vec2(.5, -.5) + .5; if (all(greaterThan(t, vec2(0.))) && all(lessThan(t, vec2(1.)))) { float d = 1. - exp(-texture(tTop, t).a * 7.); vec2 q = t * 2. - 1.; patchK = d * desk * uPatch * smoothstep(1., .72, length(q)); } }
+  if (desk > .01 && uGridOn > .5) { vec2 t = (p.xz - uTop.xy) / uTop.z * vec2(.5, -.5) + .5; if (all(greaterThan(t, vec2(0.))) && all(lessThan(t, vec2(1.)))) { float day = smoothstep(.015, .16, luma(base)), d = 1. - exp(-texture(tTop, t).a * mix(7., 14., day)), wide = 1. - exp(-texture(tTopW, t).a * 5.); vec2 q = t * 2. - 1.;      // by day added light cannot show, so the shadow carries it
+    patchK = (1. - (1. - d * uPatch) * (1. - wide * .45 * day)) * desk * smoothstep(1., .72, length(q)); } }
   float vis = e.a; vec3 add = alb * e.rgb * vis * (1. + rel) * (1. - patchK * .55) + s.rgb * (1. + hp * .8);
   // varnish: a mirror image, blurred more the further the thing is from the wood, broken up by the grain
   if (desk > .01 && uGridOn > .5) { vec4 q = uMirM * vec4(p.x, uDeskY, p.z, 1.); vec2 mu = q.xy / q.w + vec2(hp * .006, hp * .012); vec3 vd = normalize(uCamP - p); float c = sat(vd.y), F = .04 + .96 * pow(1. - c, 5.);

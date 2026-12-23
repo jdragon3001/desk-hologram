@@ -4,8 +4,9 @@ import { hfOf } from './geometry.js';
 import { Pass, rt, depthTexture, putFlipped } from './passes.js';
 
 // learned depth at picture size, once per learning: each pixel takes the side of an edge its colour belongs to
-const SHARP = `uniform sampler2D D, C, F; uniform vec2 px;
-void main(){ vec3 c = sqrt(max(texture(F, vUv).rgb, 0.)); float lo = 1e9, hi = 0.; for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) { float d = texture(D, vUv + vec2(x, y) * px).r; lo = min(lo, d); hi = max(hi, d); }
+const SHARP = `uniform sampler2D D, C, F, O, P; uniform vec2 px; uniform float keep;
+void main(){ if (keep > .5) { float m = 0.; for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) { vec2 u = vUv + vec2(x, y) * px; float a = texture(D, u).r; m = max(m, abs(a - texture(O, u).r) / a); } if (m < 1e-4) { o = vec4(texture(P, vUv).r); return; } }     // relearned in one place: the rest stays bit for bit
+  vec3 c = sqrt(max(texture(F, vUv).rgb, 0.)); float lo = 1e9, hi = 0.; for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) { float d = texture(D, vUv + vec2(x, y) * px).r; lo = min(lo, d); hi = max(hi, d); }
   if (hi < lo * 1.06) { o = vec4(texture(D, vUv).r); return; }
   float m = sqrt(lo * hi), wn = 0., wf = 0., sn = 0., sf = 0.;
   for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) { vec2 u = (floor(vUv / px) + .5 + vec2(x, y)) * px, e = (u - vUv) / px; float d = texture(D, u).r; vec3 q = sqrt(max(texture(C, u).rgb, 0.)) - c; float w = exp(-dot(q, q) * 160. - dot(e, e) * .22) + 1e-6; if (d < m) { wn += w; sn += w * d; } else { wf += w; sf += w * d; } }
@@ -42,11 +43,11 @@ export function createLive(ctx, room, q) {
   const w0 = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }), im = { stats: {}, worker: w0 };
   const deg = Math.PI / 180, fovFix = +q.get('fov') || undefined, V = a => new THREE.Vector3(a[0], a[1], a[2]);
   let busy = 0, sent = -1, lastPost = 0, waiters = [], S = null, W = 0, H = 0, live = false, reset = 1, failed = null, warm = 0, loaded = false, dirty = 0;
-  const R = ctx.renderer, sharp = new Pass(SHARP, { D: null, C: null, F: null, px: new THREE.Vector2() }), state = new Pass(STATE, { F: null, C: null, D: null, L: null, G: null, P: null, px: new THREE.Vector2(), lpx: new THREE.Vector2(), gain: new THREE.Vector3(1, 1, 1), noise: new THREE.Vector3(), hasLive: 0, reset: 1 });
+  const R = ctx.renderer, sharp = new Pass(SHARP, { D: null, C: null, F: null, O: null, P: null, keep: 0, px: new THREE.Vector2() }), state = new Pass(STATE, { F: null, C: null, D: null, L: null, G: null, P: null, px: new THREE.Vector2(), lpx: new THREE.Vector2(), gain: new THREE.Vector3(1, 1, 1), noise: new THREE.Vector3(), hasLive: 0, reset: 1 });
   const fin = new Pass(FINAL, { F: null, S: null, B: null, H: null, Q: null, px: new THREE.Vector2(), ready: 0 });
   const slow = new Pass(`uniform sampler2D F, P, M; uniform float k, u; void main(){ vec3 f = texture(F, vUv).rgb, p = texture(P, vUv).rgb; o = vec4(mix(p, f, u > .5 && texture(M, vUv).x > .02 ? 0. : k), 1.); }`, { F: null, P: null, M: null, k: 1, u: 0 });
-  let full = null, avg = null, avgN = 0, guide = null;
-  const sizeFull = () => { const a = room.depthRT.width, b = room.depthRT.height; if (full?.width === a && full.height === b) return; full?.dispose(); avg?.forEach(t => t.dispose()); full = rt(a, b, { type: THREE.FloatType }); avg = [0, 1].map(() => rt(a, b, { filter: THREE.LinearFilter })); avgN = 0; dirty = 1; };
+  let full = null, fullB = null, oldD = null, partial = false, avg = null, avgN = 0, guide = null;
+  const sizeFull = () => { const a = room.depthRT.width, b = room.depthRT.height; if (full?.width === a && full.height === b) return; full?.dispose(); fullB?.dispose(); avg?.forEach(t => t.dispose()); full = rt(a, b, { type: THREE.FloatType }); fullB = rt(a, b, { type: THREE.FloatType }); partial = false; avg = [0, 1].map(() => rt(a, b, { filter: THREE.LinearFilter })); avgN = 0; dirty = 1; };
   const sizeState = (w, h) => { if (W === w && H === h) return; W = w; H = h; S?.forEach(t => t.dispose()); S = [0, 1].map(() => rt(w, h, { type: THREE.FloatType })); room.bgColorTex?.dispose(); room.bgColorTex = depthTexture(w, h, THREE.RGBAFormat, 4); reset = 1; };
   const LIN = Float32Array.from({ length: 256 }, (_, i) => { const c = i / 255; return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4; });
   const colour = (rgb, w, h) => { const d = room.bgColorTex.image.data; for (let y = 0; y < h; y++) { let a = y * w * 4, b = (h - 1 - y) * w * 4; for (let x = 0; x < w; x++, a += 4, b += 4) { d[b] = LIN[rgb[a]]; d[b + 1] = LIN[rgb[a + 1]]; d[b + 2] = LIN[rgb[a + 2]]; d[b + 3] = 1; } } room.bgColorTex.needsUpdate = true; };
@@ -57,13 +58,13 @@ export function createLive(ctx, room, q) {
     if (m.light) { room.light.dir.copy(V(m.light.dir)); room.light.color.setRGB(...m.light.color); room.light.ambient.setRGB(...m.light.ambient); room.light.level = m.light.level; }
     if (m.camera) room.camera = m.camera;
     room.setBackground(m.d, m.w, m.h, m.fov, m.pitch, m.roll, hfOf(m.hf)); Object.assign(room.stats, m.stats, { fov: m.fov, pitch: m.pitch / deg, roll: m.roll / deg, early: m.early });
-    if (!room.live) { room.live = m.d; putFlipped(room.depthTex, m.d, m.w, m.h); } reset = 1; live = false; dirty = 1; if (!m.early) { room.state = 'ready'; room.progress = 1; } else room.progress = Math.max(room.progress, .3); ctx.bus?.emit('room', room);
+    if (!room.live) { room.live = m.d; putFlipped(room.depthTex, m.d, m.w, m.h); } reset = 1; live = false; dirty = 1; partial = false; if (!m.early) { room.state = 'ready'; room.progress = 1; } else room.progress = Math.max(room.progress, .3); ctx.bus?.emit('room', room);
   }
   w0.onmessage = ({ data: m }) => {
     if (m.type === 'loaded') { loaded = true; im.stats.load = m.ms; im.stats.gpu = m.gpu; }
     else if (m.type === 'state') { room.state = m.state; room.progress = Math.max(m.state === 'moved' ? 0 : room.progress, m.progress); if (m.state === 'moved') { live = false; } ctx.bus?.emit('room-state', room); }
     else if (m.type === 'room') learned(m);
-    else if (m.type === 'heal') { colour(m.rgb, m.w, m.h); room.bg = m.d; putFlipped(room.bgDepthTex, m.d, m.w, m.h); if (m.hf) room.hf = hfOf(m.hf); dirty = 1; }
+    else if (m.type === 'heal') { colour(m.rgb, m.w, m.h); if (m.hf) { if (!dirty) { if (oldD?.image.width !== m.w || oldD?.image.height !== m.h) { oldD?.dispose(); oldD = depthTexture(m.w, m.h); } oldD.image.data.set(room.bgDepthTex.image.data); oldD.needsUpdate = true; partial = true; } room.bg = m.d; putFlipped(room.bgDepthTex, m.d, m.w, m.h); room.hf = hfOf(m.hf); dirty = 1; } }
     else if (m.type === 'live') { if (!guide || guide.image.width !== m.mw || guide.image.height !== m.mh) { guide?.dispose(); guide = new THREE.DataTexture(new Uint8Array(m.mw * m.mh * 4), m.mw, m.mh); guide.minFilter = guide.magFilter = THREE.NearestFilter; }
       if (room.depthTex.image.width !== m.mw || room.depthTex.image.height !== m.mh) { room.depthTex.dispose(); room.depthTex = depthTexture(m.mw, m.mh); }
       putFlipped(room.depthTex, m.z, m.mw, m.mh); putFlipped(guide, m.rgba, m.mw, m.mh, 4); room.live = m.z; state.u.gain.value.fromArray(m.gain); live = true; im.stats.ms = m.ms; im.stats.any = m.any; im.stats.liveId = m.id; }
@@ -88,11 +89,11 @@ export function createLive(ctx, room, q) {
     const f = c.frame.tex; if (!f || !room.bgDepthTex) return; sizeFull();
     // slow average of the picture = clean guide for edges; stops at pixels that are covered
     if (c.frame.fresh || !avgN) { if (avgN < 40 || dirty) { avg.reverse(); slow.u.F.value = f; slow.u.P.value = avg[1].texture; slow.u.M.value = S?.[0].texture ?? null; slow.u.u.value = room.state === 'ready' && S ? 1 : 0; slow.u.k.value = 1 / Math.min(++avgN, 20); slow.render(R, avg[0]); } }
-    if (dirty && room.bgColorTex) { sharp.u.D.value = room.bgDepthTex; sharp.u.C.value = room.bgColorTex; sharp.u.F.value = room.bgColorTex && room.state === 'ready' ? avg[0].texture : f; sharp.u.px.value.set(1 / room.bgDepthTex.image.width, 1 / room.bgDepthTex.image.height); sharp.render(R, full); dirty = 0; }
+    if (dirty && room.bgColorTex) { sharp.u.D.value = room.bgDepthTex; sharp.u.C.value = room.bgColorTex; sharp.u.F.value = room.bgColorTex && room.state === 'ready' ? avg[0].texture : f; sharp.u.px.value.set(1 / room.bgDepthTex.image.width, 1 / room.bgDepthTex.image.height); sharp.u.keep.value = partial ? 1 : 0; sharp.u.O.value = partial ? oldD : room.bgDepthTex; sharp.u.P.value = full.texture; sharp.render(R, fullB); [full, fullB] = [fullB, full]; dirty = 0; partial = false; }
     const ok = S && room.state === 'ready' && !failed;
     if (ok && im.shown !== c.frame.id) { im.shown = c.frame.id; S.reverse(); const u = state.u, n = room.camera.noise; u.F.value = f; u.C.value = room.bgColorTex; u.D.value = room.bgDepthTex; u.L.value = room.depthTex; u.G.value = guide; u.P.value = S[1].texture; u.px.value.set(1 / W, 1 / H); u.lpx.value.set(1 / room.depthTex.image.width, 1 / room.depthTex.image.height); u.noise.value.set(n.a, n.b, 0); u.hasLive.value = live && guide ? 1 : 0; u.reset.value = reset; state.render(R, S[0]); reset = 0; }
     const u = fin.u; u.F.value = f; u.S.value = S?.[0].texture ?? null; u.B.value = full.texture; u.H.value = room.hand.rt.texture; u.px.value.set(1 / (W || 1), 1 / (H || 1)); u.ready.value = ok ? 1 : 0; fin.render(R, room.depthRT);
   };
-  im.dispose = () => { w0.terminate(); full?.dispose(); avg?.forEach(t => t.dispose()); S?.forEach(t => t.dispose()); };
+  im.dispose = () => { w0.terminate(); full?.dispose(); fullB?.dispose(); oldD?.dispose(); avg?.forEach(t => t.dispose()); S?.forEach(t => t.dispose()); };
   room.stats = im.stats; return im;
 }
