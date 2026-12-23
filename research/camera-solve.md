@@ -49,5 +49,18 @@ Instead of the global desk plane, a small plane through the nearby solved points
 
 No version improves all three. The first rule (both Blender rooms must improve) would have dropped it. The lead then chose by the worst room, because a person sees the bad clip: the worst p95 falls from 7.6 to 4.0 px. The price is m1, which gets 0.8 px worse (3.26 to 4.01).
 Why: the global plane in m1 is already right (0.24 deg off level), so local points add only their own noise. In m2 it is 1.1 deg off, and there they help.
-**The settings were picked on these same three rooms**, so these gains are optimistic. The bent-lens room was not used for the choice and is the honest test (result: not measured yet).
+**The settings were picked on these same three rooms**, so these gains are optimistic. The bent-lens room was not used for the choice and is the honest test (result: not measured; the room was never rendered).
 The app lands on the same spots as the measured code to 0.006 mm (15 spots). Today it is used for the place where a hologram starts; no part of the app calls the click placement yet.
+
+### Films, looked at as stills (out/raw/solver/sheets, not watched in motion)
+- **m1, m2 (Blender):** the creature and its shadow stay at the same spot on the desk in nine stills each. Stills cannot show a drift of a few pixels.
+- **cups-black-glossy-counter (real):** not good. The creature starts on the rim of a mug, because the middle of the counter is where the cups stand. It is far too big for a counter seen from about 35 cm, and it breaks up over the cups. Whether it stays in place cannot be judged from this film. Fine lines also show on the mugs, cause not looked into.
+
+### Not done
+- Seven of the eight C7 clips, both ray-cast rooms with the present solver, and the bent-lens room (never rendered; an earlier small bent-lens test was scored wrongly, do not use it).
+- COLMAP on any clip. An edited montage being refused with the cut message. Upload through the app and sound in the export.
+- Time for a 10 s clip on a quiet Mac. The solver ran in short parts on a full machine, so the seconds in solve.json cover the last part only.
+- `video/test/c7.py` without `--report` solves a clip again when its result is older than the solver files.
+
+### To go on
+`zsh video/test/all.sh` works through video/test/order.txt and skips what is solved (it starts nothing between 07:15 and 20:00: see `late` in the file). First render the bent room: `video/.venv/bin/python video/test/synth.py media/truth/solver/bent bent 3`.
