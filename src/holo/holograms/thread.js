@@ -26,12 +26,12 @@ export default {
     let s0 = (body?.seed ?? 1) * 1e4 | 0; if (ctx.params?.has?.('t0')) s0 = +(ctx.params.get('seed') ?? 1) * 7919;
     const rnd = () => { s0 = s0 + 0x6D2B79F5 | 0; let t = Math.imul(s0 ^ s0 >>> 15, 1 | s0); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }, r = (a, b) => a + (b - a) * rnd();
     const field = fieldLines({ radius: R, points: 40, loose: .075, stray: .035 }), U = field.uniforms;
-    const th = createThreads({ count: 800, points: 40, shape: field.shape, uniforms: U, dashLayers: 3, glows: 6, glass: 1, cover: 1, width: .0011, minPx: 1.2, light: .2, dashLight: .5, depthR: R, back: .4, shutter: .6, inertia: .55 });
+    const th = createThreads({ count: 800, points: 40, shape: field.shape, uniforms: U, dashLayers: 3, glows: 6, glass: 1, cover: 1, width: .00062, minPx: 1.2, light: .2, dashLight: .5, depthR: R, back: .4, shutter: .6, inertia: .55 });
 
     const hubs = Array.from({ length: HUBS }, (_, i) => ({ p: V(r(-.6, .6), r(-.6, .6), r(-.6, .6)), v: V(), to: V(), w: 0, tw: 0, wv: 0, s: r(0, 99), kick: V() }));
     const pulses = [];                                                       // { t, depth, down, hold, up }
     const hist = new Float32Array(64), histT = new Float64Array(64).fill(-1e9); let hn = 0;
-    let t = r(0, 500), poseT = 0, pose = null, last = '', pulseT = 1, turn = r(0, 6.28), taut = 0, tautV = 0, stretchK = 1, stretchV = 0, calm = 0, held = 0, bi = 0, bright = 1, fingerW = 0, forced = null, lockLen = null, wind = 0, sweepNow = V(), pinch = 0;
+    let t = r(0, 500), poseT = 0, pose = null, last = '', pulseT = 1, turn = r(0, 6.28), taut = 0, tautV = 0, stretchK = 1, stretchV = 0, calm = 0, held = 0, bi = 0, bright = 1, fingerW = 0, forced = null, lockLen = null, wind = 0, sweepNow = V(), pinch = 0, half = 0, halfTo = .6, halfT = 0; const side = V(.6, -.6, .5).normalize(), sideTo = side.clone();
     const finger = V(0, 1, 0), pinchP = V(), axis = V(1, 0, 0), lastVel = V(), acc = V(), a = V(), b = V(), c = V(), gust = V(), q = new THREE.Quaternion(), e = new THREE.Euler();
     const motion = { acc: V(), vel: V(), spin: V() }, A = V(-R, 0, 0), B = V(R, 0, 0);
     for (let i = 0; i < MAX_BURST; i++) U.uBurst.value[i].w = 99;
@@ -77,6 +77,9 @@ export default {
       hist[hn % 64] = L; histT[hn % 64] = t; hn++;
       for (let i = 0, j = hn - 1; i < TRAIL; i++) { const want = t - i / 40; while (j > 0 && j > hn - 60 && histT[j % 64] > want) j--; const n = Math.min(j + 1, hn - 1), ta = histT[j % 64], tb = histT[n % 64]; U.uLen.value[i] = tb > ta && want >= ta ? lerp(hist[j % 64], hist[n % 64], clamp((want - ta) / (tb - ta), 0, 1)) : hist[j % 64]; }
 
+      // ---- one side is often dashes while the rest is hair; the side wanders
+      halfT -= dt * slow; if (halfT <= 0) { halfT = r(1.2, 3.2); halfTo = rnd() < .3 ? 0 : r(.45, .95); sideTo.copy(hubs[rnd() * HUBS | 0].p).add(b.set(r(-.5, .5), r(-.6, .3), r(-.3, .6))).normalize(); }
+      half = damp(half, forced ? 0 : halfTo * (1 - quiet * .7), 2.6, dt); side.lerp(sideTo, 1 - Math.exp(-1.6 * dt)).normalize(); U.uHalf.value.set(side.x, side.y, side.z, half);
       // ---- write the field
       for (let i = 0; i < HUBS; i++) { const h = hubs[i]; U.uHub.value[i].set(h.p.x, h.p.y, h.p.z, h.w * (1 - held * .3)); }
       const fl = Math.max(finger.length(), 1e-3); a.copy(finger).multiplyScalar(Math.min(1, 1.12 / fl)); U.uHub.value[5].set(a.x, a.y, a.z, fingerW > .02 ? -1.15 * fingerW : 0);
