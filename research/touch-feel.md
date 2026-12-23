@@ -40,3 +40,14 @@ on typing hands in 0% (M). Now the square around the hologram is also searched, 
 A made-up hand goes through the measured noise, the app's filter, the touch engine and the host. Two scripts were changed because they were not natural, not to make them easier to pass:
 the throw stopped in mid-air before the fingers opened, now it is one swing with the fingers opening just after its peak; the cupped hand let go by jumping away, now it turns over.
 The noise first used was about three times what the films show, and was lowered to the measured size. Reaching and noise differ in every try.
+
+## Hands that belong to each other
+Folding or rubbing the hands came up twice in 7.5 minutes of real typing and made the first false waves and a false hold (M, film long-typing-side-view). Palms closer than 9 cm sideways and 17 cm in all
+are folded: no poke, hold, wave or call until they part. A palm that flips between pictures can no longer wave either.
+
+## Real pinches on film
+Thumb-to-finger gap, front view (M, laptop-view-open-palms-pinches): shut 0-4 mm, open 40-85 mm. Rendered hands read 20-30 mm when shut, so 2 of 6 rendered holds never start; the rule was not
+loosened for them. Seen from behind (first person) a shut pinch can read 30-40 mm. Black silhouettes against a bright wall are not found at all.
+
+## While held
+The depth part of the grip fades (2.5 per second), so a depth error at the moment of gripping does not stay. Fingers sorted right while held, rendered hands: 43% before, about 70% after (M, four holds).

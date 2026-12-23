@@ -102,7 +102,7 @@ export function createTouch(ctx) {
     }
     if (!T.on || mine || T.told) return; T.deep = Math.max(T.deep, T.depth);
     const tip = h.joints[TIP[f]];
-    if (T.justBegan) { T.deep = 0; T.tap = false; T.moved = 0; T.way = 0; T.radial = 0; T.along = 0; T.ok = T.fresh && T.intent > .5 && t - s.born > .08 && !(t - s.odd < .4) && !S.two && t > S.quiet && !B.calling; }
+    if (T.justBegan) { T.deep = 0; T.tap = false; T.moved = 0; T.way = 0; T.radial = 0; T.along = 0; T.ok = !s.fold && T.fresh && T.intent > .5 && t - s.born > .08 && !(t - s.odd < .4) && !S.two && t > S.quiet && !B.calling; }
     if (!T.ok || S.two || t < S.quiet || s.c[f] > .6) { T.told = true; return; }
     // how it came in, over the last tenth of a second; the clearest look so far counts
     const e = c.copy(tip).sub(T.trail[0].p), ez = e.dot(u), way = e.addScaledVector(u, -Math.sign(ez) * Math.min(Math.abs(ez), F.viewJump)).length(); // depth jitters: that much is not movement
@@ -128,7 +128,7 @@ export function createTouch(ctx) {
   // ---- holding ------------------------------------------------------------------------------------------
   const point = (g, o) => o.copy(g.mode === 'pinch' ? g.s.h.pinch.pos : g.s.h.palm.pos);
   function wants(B, S, s, t) {
-    if (s.holding && s.holding !== B) return null; const h = s.h, R = B.radius, P = h.palm; if (t - s.odd < .7 || t - s.born < .07 || (!S.grips.length && t - S.letGo < (S.thrown ? .5 : S.brief ? .25 : .8))) return null;   // just let go: fingers may brush together
+    if (s.holding && s.holding !== B) return null; const h = s.h, R = B.radius, P = h.palm; if (s.fold || t - s.odd < .7 || t - s.born < .07 || (!S.grips.length && t - S.letGo < (S.thrown ? .5 : S.brief ? .25 : .8))) return null;   // just let go: fingers may brush together
     const near = (o, reach) => S.grips.length > 0 ||  t - o.t < .28 || (t - o.t < 1.2 && o.p.distanceTo(B.pos) < R + reach + .04);           // it closed here, not on the way here
     if (s.carry < .4 || S.grips.length) {                                  // a hand that was closed all along is carrying something else
     const pg = h.pinch.strength > F.pinchOn ? gap(B, h.pinch.pos, 0) : 9; if (pg < -.012 && h.pinch.strength > .85 && s.work < .3) s.inIt ??= t; else if (pg > 0) s.inIt = null;   // fingers shut deep inside it for a while: meant, even if the closing was not seen
@@ -228,10 +228,10 @@ export function createTouch(ctx) {
       const h = s.h, P = h.palm; if (s.holding) { S.call.delete(s.id); continue; } a.copy(B.pos).sub(P.pos); const dist = a.length(); a.divideScalar(dist || 1);
       // call: an open palm, held still, turned up or shown to it or to the camera
       b.copy(ctx.camera?.position ?? b.set(0, 0, 0)).sub(P.pos).normalize(); const show = Math.max(P.normal.dot(a), P.normal.dot(b)), up = P.up > .6, high = s.lift > .03;
-      const asks = P.open > .5 && s.drift < F.callStill && high && dist < 1.6 && !B.held && !B.calling5 && (away ? (up || show > .6) && dist > B.radius + .06 : up && s.drift < .1 && dist < .7 && dist > B.radius + .1 && P.open > .65);
+      const asks = !s.fold && P.open > .5 && s.drift < F.callStill && high && dist < 1.6 && !B.held && !B.calling5 && (away ? (up || show > .6) && dist > B.radius + .06 : up && s.drift < .1 && dist < .7 && dist > B.radius + .1 && P.open > .65);
       let k = S.call.get(s.id) ?? 0; k = asks ? k + dt : Math.max(0, k - dt * 3); S.call.set(s.id, k); if (k > (away ? F.callOpen : F.callHome)) { S.call.set(s.id, -1.2); emit('call', B, { hand: h, amount: 1 }); }
       // wave: a flat hand pushing the air through where it floats
-      const v = P.vel, sp = s.speed; if (sp > F.waveSpeed && P.open > .4 && !list.some(k => k !== s && k.h.palm.open > .3 && k.speed > .25 && k.h.palm.vel.dot(v) < -.5 * k.speed * sp) && !B.held && s.work < .4 && t - S.lastWave > .8 && t - s.born > .1) {
+      const v = P.vel, sp = s.speed; if (sp > F.waveSpeed && P.open > .4 && !list.some(k => k !== s && k.h.palm.open > .3 && k.speed > .25 && k.h.palm.vel.dot(v) < -.5 * k.speed * sp) && !B.held && !s.fold && !(t - s.odd < .4) && s.work < .4 && t - S.lastWave > .8 && t - s.born > .1) {
         const flat = Math.abs(v.dot(P.normal)) / sp, along = -clamp(-v.dot(d.copy(P.pos).sub(B.pos)) / (sp * sp), 0, .08); c.copy(P.pos).addScaledVector(v, -along).sub(B.pos);
         if (flat > .6 && c.length() < B.radius + .075) { S.lastWave = t; S.quiet = t + .8; emit('wave', B, { hand: h, vel: v.clone(), dir: v.clone().normalize(), amount: sp }); }
       }
@@ -244,6 +244,13 @@ export function createTouch(ctx) {
     if (flat && close > F.clapSpeed && l - close * .045 < .035 && t - wasApart < .3 && t - clapAt > .35 && !list[0].holding && !list[1].holding) { clapAt = t; for (const S of bodies.values()) S.quiet = t + .8; c.copy(p.pos).add(k.pos).multiplyScalar(.5); for (const B of ctx.host.bodies) if (B.pos.distanceTo(c) < 1) emit('clap', B, { hand: list[0].h, amount: clamp(close / 3) }); }
   }
 
+  // Hands folded or rubbed together belong to each other, not to a hologram; the tracker then loses one and guesses the other. Over when they part, or the one left has moved away.
+  function folded(list, t, dt) {
+    const [s, k] = list; if (s && k && !s.holding && !k.holding) { const p = s.h.palm.pos, o = k.h.palm.pos; a.copy(o).sub(p); const l = a.length(); b.copy(p).sub(ctx.camera?.position ?? b.set(0, 0, 0)).normalize(); const side = c.copy(a).addScaledVector(b, -a.dot(b)).length();
+      s.by = side < .09 && l < .17 ? (s.by ?? 0) + dt : Math.max(0, (s.by ?? 0) - dt); if (s.by > .12) for (const x of [s, k]) (x.fold ??= V()).copy(x.h.palm.pos); if (side > .16) s.fold = k.fold = null; }
+    for (const x of list) if (x.fold && x.fold.distanceTo(x.h.palm.pos) > .15) x.fold = null;
+  }
+
   const live = [];
   const T = {
     feel: F, count: {}, ms: 0, hands,
@@ -251,7 +258,7 @@ export function createTouch(ctx) {
       const t0 = performance.now(), t = ctx.t, dt = Math.max(1e-4, ctx.dt), all = ctx.host?.bodies ?? []; live.length = 0;
       const seen = (ctx.hands?.list ?? []).filter(h => h.present && h.confidence > .25); if (seen.length > 1) seen.sort((p, k) => k.age - p.age);
       seen.forEach((h, i) => { if (h.age > 1.2 || (i < 2 && !(i && seen[0].side === h.side))) live.push(readHand(h, t, dt)); });      // a third hand, or a second left one, is most often a ghost: it has to last
-      for (const [k, s] of hands) if (t - s.seen > 1.5) hands.delete(k);
+      for (const [k, s] of hands) if (t - s.seen > 1.5) hands.delete(k); folded(live, t, dt);
       for (const B of all) { if (B.leaving) { B.touches.length = 0; B.held = null; continue; } const S = stateOf(B); holdBody(B, S, live, t, dt); touchBody(B, S, live, t, dt); signs(B, S, live, t, dt); }
       claps(live, t);
       for (const [B, S] of bodies) if (!all.includes(B) || B.leaving) { for (const g of S.grips) g.s.holding = null; S.grips.length = 0; if (!all.includes(B)) bodies.delete(B); }
