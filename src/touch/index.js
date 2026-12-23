@@ -36,7 +36,7 @@ export function createTouch(ctx) {
     s.h = h; s.seen = t; const P = h.palm, desk = ctx.room?.desk, y = desk && desk.found !== false ? desk.y : null;
     if (h.pinch.strength < .5) { s.pinchOpen.t = t; s.pinchOpen.p.copy(h.pinch.pos); }
     if (h.grip < .5) { s.gripOpen.t = t; s.gripOpen.p.copy(P.pos); }
-    s.point = pointing(h); s.speed = P.vel.length();
+    s.point = pointing(h); s.swipe = h.curl[1] < .3 && (h.curl[3] > .42 || P.open > .4); s.speed = P.vel.length();
     // working at the desk: palm down, fingertips on or just over it. Slow to believe, slower to forget.
     let low = 9; for (const i of TIP) low = Math.min(low, h.joints[i].y); const down = P.up < -.3 || (P.up < .25 && h.joints[9].y > low + .02);
     const atDesk = y != null ? down && low - y < .05 : down && P.up < -.6 && s.speed < .15;
@@ -85,7 +85,7 @@ export function createTouch(ctx) {
   // so its touch only counts as a poke when it taps and leaves.
   function poke(B, S, s, T, mine, into, speed, t, dt) {
     const h = s.h, f = T.finger, last = S.poked.get(s.id) ?? -9; if (f === 0 || f === 5) return;
-    if (T.justEnded && T.tap && !T.told && !mine && t - T.began < .4 && T.deep > .008 && t - last > F.pokeAgain && s.intent > .7 && !s.want && !S.grips.some(g => g.s === s)) { S.poked.set(s.id, t); return tell(B, S, s, T, t); }
+    if (T.justEnded && T.tap && into < -.08 && !T.told && !mine && t - T.began < .4 && T.deep > .008 && t - last > F.pokeAgain && s.intent > .7 && !s.want && !S.grips.some(g => g.s === s)) { S.poked.set(s.id, t); return tell(B, S, s, T, t); }
     if (!T.on || mine || T.told) return; T.deep = Math.max(T.deep, T.depth);
     if (T.justBegan) { T.deep = 0; T.tap = false; const L = T.trail[0], e = c.copy(h.joints[TIP[f]]).sub(L.p), way = e.length(); a.copy(h.joints[TIP[f]]).sub(B.pos).normalize(); T.moved = -e.dot(a); // how it came in, over the last tenth of a second
       b.copy(h.joints[TIP[f]]).sub(h.joints[TIP[f] - 3]).normalize(); T.radial = way > .004 ? T.moved / way : 0; T.along = way > .004 ? e.dot(b) / way : 0; }
@@ -93,7 +93,7 @@ export function createTouch(ctx) {
     if (!ok || h.curl[f] > .6) { T.told = !(T.radial < .8 && T.fresh && T.intent > .5); if (T.told) return; }
     if (h.palm.open > .45 && s.speed > F.waveSpeed * .7) return;                    // that is a wave
     const own = h.vel[TIP[f]]; a.copy(h.joints[TIP[f]]).sub(B.pos).normalize(); c.copy(own).sub(B.vel); const side = c.addScaledVector(a, -c.dot(a)).length(); T.swept += side * dt;
-    const brush = T.radial < .85 && T.along < .6;
+    const brush = s.swipe && T.radial < .85 && T.along < .6;
     if (brush && T.swept > Math.min(.03, B.radius * .4) && side > F.spinSpeed && t - S.lastSpin > .6) {
       b.copy(own).sub(B.vel); const w = V().crossVectors(d.copy(a).multiplyScalar(B.radius), b).divideScalar(B.radius * B.radius).multiplyScalar(.85).clampLength(0, 14);
       T.told = true; S.lastSpin = t; S.poked.set(s.id, t + .4); emit('spin', B, { touch: T, hand: h, angVel: w, vel: b.clone(), amount: w.length() }); return;

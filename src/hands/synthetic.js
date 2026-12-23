@@ -49,7 +49,8 @@ const plans = {
   },
   cup({ c, r, rand, s }) {
     const f = V(-s * .5, .05, .75).normalize(), n = V(0, 1, 0), shape = { curl: [.12, .2, .2, .2, .24], spread: .3, pinch: 0 }, p = d => c.clone().add(V(0, -r - .022 - d, 0)), T = 4.4, K = (t, at) => key(t, { anchor: 'palm', at, f, n, shape });
-    return { T, main: [K(0, p(.13)), K(1.0, p(.004)), K(1.4, p(0)), K(2.3, p(-mix(.04, .08, rand())).add(V((rand() - .5) * .1, 0, 0))), K(3.0, p(-.05)), K(4.0, p(.14)), K(T, p(.13))], truth: { gesture: 'hold', begin: 1.3, end: 3.4 } };
+const over = V(-s * .5, -.85, .1).normalize(), away = p(.1).add(V(s * .1, 0, 0));
+    return { T, main: [K(0, p(.13)), K(1.0, p(.004)), K(1.4, p(0)), K(2.3, p(-mix(.04, .08, rand())).add(V((rand() - .5) * .1, 0, 0))), K(3.0, p(-.05)), key(3.35, { anchor: 'palm', at: p(-.05), f, n: over, shape }), key(4.0, { anchor: 'palm', at: away, f, n: over, shape: REST }), K(T, p(.13))], truth: { gesture: 'hold', begin: 1.3, end: 3.2 } };   // turning the hand over lets it go
   },
   stretch({ c, r, rand }) {
     const T = 4.4, far = mix(.09, .16, rand()), tilt = (rand() - .5) * .5, ax = V(1, tilt, (rand() - .5) * .3).normalize();
@@ -74,6 +75,11 @@ const plans = {
   clap({ c }) {
     const at = c.clone().add(V(0, .02, -.17)), side = q => { const f = V(-q * .15, .85, .5).normalize(), n = V(-q, 0, 0), K = (t, x) => key(t, { anchor: 'palm', at: at.clone().add(V(q * x, 0, 0)), f, n, shape: { ...FLAT, spread: .3 } }); return [K(0, .14), K(.5, .15), K(.62, .012), K(.68, .012), K(.95, .12), K(1.6, .14)]; };
     return { T: 1.6, right: side(1), left: side(-1), truth: { gesture: 'clap', begin: .62 } };
+  },
+  pass({ c, r, rand, s }) {   // a pointing or open hand crossing in front of, behind or through the ball
+    const T = 2.6, way = ['front', 'behind', 'through'][rand() * 3 | 0], z = way === 'front' ? r + mix(.03, .1, rand()) : way === 'behind' ? -r - mix(.03, .08, rand()) : (rand() - .5) * r, y = mix(-.4, .5, rand()) * r, sh = rand() < .5 ? POINT : FLAT, f = V(-s * mix(.1, .5, rand()), mix(.4, .9, rand()), .35).normalize();
+    const K = (t, x, dy = 0) => key(t, { anchor: 'tip', at: c.clone().add(V(s * x, y + dy, z)), f, n: V(-s * .2, .1, 1).normalize(), shape: sh });
+    return { T, main: [K(0, r + .1, -.05), K(.9, r * .5), K(1.5, -r * .5), K(2.1, r * .6), K(T, r + .1, -.05)], truth: { gesture: null, way } };
   },
   spin({ c, r, rand, s }) {
     const T = 2.0, dir = rand() < .5 ? 1 : -1, z = r + .004, K = (t, x, dz) => key(t, { anchor: 'tip', at: c.clone().add(V(dir * x, .01, -(z + dz))), f: V(-s * .3, .35, .8).normalize(), n: V(0, -.8, .4), shape: { curl: [.6, .1, .15, .7, .8], spread: .1, pinch: 0 } });
@@ -146,8 +152,8 @@ export function createSyntheticHands(ctx, script = 'poke', opts = {}) {
       const L = []; for (const side of ['right', 'left']) if (plan[side]) { pose(truthHands[side], plan[side], t, dt); L.push(truthHands[side]); }
       if (!o.noise) { api.list = L; return; }
       api.latency = NOISE.latency * 1000; if (t - lastShot >= 1 / NOISE.fps - 1e-4) { shoot(t); lastShot = t; }
-      while (queue.length && t - queue[0].t >= NOISE.latency) { const s = queue.shift(); tracks.measure(s.t, s.cam, s.dets, t); }
-      api.list = tracks.update(t, dt);
+      while (queue.length && t - queue[0].t >= NOISE.latency) { const s = queue.shift(); tracks.measure(s.t, s.cam, s.dets, s.t); api.shown = s.t; }
+      api.list = tracks.update(api.shown ?? t, dt);      // like the app: the picture on screen is the one this answer belongs to
     },
     dispose() {},
   };

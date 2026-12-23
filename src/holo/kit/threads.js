@@ -57,7 +57,7 @@ export function createThreads({
   glows = 0,                               // number of soft light balls you place with api.glow[i].set(x,y,z,power)
   back = .45, depthR = .11,                // light of the far side; metres from centre over which it falls
   shutter = .5, aperture = 0, focus = 1,   // fraction of the frame the shutter is open; lens blur
-  stiffness = 380, damping = 7, tension = 900, inertia = .6, cushion = .012, lean = 7, drag = 10, rippleSpeed = .6,
+  stiffness = 380, damping = 8, tension = 900, inertia = .6, cushion = .012, lean = 7, drag = 10, rippleSpeed = .6,
 } = {}) {
   const N = count, M = points, group = new THREE.Group();
   const rest = [dataRT(M, N, 1), dataRT(M, N, 1)], sim = [dataRT(M, N, 2), dataRT(M, N, 2)];
@@ -89,7 +89,7 @@ export function createThreads({
       vec3 p = base + o; float glow = 0.;
       for (int i=0;i<${MAX_RIPPLE};i++) { if (uRipS[i] <= 0.) continue;           // a poke: a ring of push runs outward
         vec3 d = p - uRip[i].xyz; float r = length(d), age = uTime - uRip[i].w, x = (r - uC*age) / .016, g = exp(-x*x) * uRipS[i] * exp(-age*3.2);
-        acc += d / max(r,1e-4) * g * 95.; glow += g * .9; }
+        acc += d / max(r,1e-4) * g * 12.; glow += g * .7; }
       for (int i=0;i<${MAX_TOUCH};i++) { float on = uTV[i].w; if (on <= 0.) continue;
         vec3 d = p - uT[i].xyz; float r = length(d); vec3 n = d / max(r,1e-4); float R = uT[i].w, rc = R + uCushion;
         float q = clamp((rc*1.9 - r) / (rc*.9), 0., 1.);                          // dragged along by a finger sliding past
@@ -100,7 +100,7 @@ export function createThreads({
       for (int i=0;i<${MAX_TOUCH};i++) { float on = uTV[i].w; if (on <= 0.) continue;   // never through the finger
         vec3 d = p - uT[i].xyz; float r = length(d), rc = uT[i].w + uCushion * mix(.4,1.4,h.y); if (r >= rc) continue;
         vec3 n = r > 1e-4 ? d/r : normalize(h.xyz-.5); float pen = rc - r, f = r < uT[i].w ? 1. : pow(pen/uCushion, .5);
-        vec3 m = n * pen * clamp(f,0.,1.) * (1. - exp(-55.*uDt)) * on; o += m; p += m; v += m / max(uDt,.004) * .3; }
+        vec3 m = n * pen * clamp(f,0.,1.) * (1. - exp(-55.*uDt)) * on; o += m; p += m; v += m / max(uDt,.004) * .12; }
       float len = length(o); if (len > .16) { o *= .16/len; v *= .5; }
       heat = max(heat * exp(-uDt*2.6), min(glow,1.6));
       oOff = vec4(o, heat); oVel = vec4(v, 0);
@@ -125,7 +125,7 @@ export function createThreads({
       vX = vec2(side*(B+1.), B);
       vec3 col = mix(uColor, uTint, step(.72,h.w)*.6); col = mix(col, uHot, clamp(O.w*.7,0.,.8));
       float day = dayAt(c), near = smoothstep(.02,.06,c.w), one = min(w/B,1.);
-      vC0 = col; vC = col * R.w * (w / B) * depthFade(c) * (.38 + 2.6*pow(h.y,5.)) * (1. + O.w*2.2) * near; col = mix(col, uHot, smoothstep(1.1,2.6,R.w)); vC *= col/max(vC0,vec3(1e-3));
+      vC0 = col; vC = col * R.w * (w / B) * depthFade(c) * (.2 + 3.4*pow(h.y,6.)) * (1. + O.w*2.2) * near; col = mix(col, uHot, smoothstep(1.1,2.6,R.w)); vC *= col/max(vC0,vec3(1e-3));
       float al = clamp(R.w*1.3,0.,1.) * min(one*1.6,1.) * mix(.6,1.,h.y) * near * uCover * day; vK = vec4(pow(col, vec3(1.7)) * .5 * day, al);
       c.xy += n * vX.x / uRes * 2. * c.w; gl_Position = c;
     }`, fragmentShader: /* glsl */`
@@ -147,7 +147,7 @@ export function createThreads({
         vec4 D = threadDash(id, layer, h); vC = vec3(0); vX = vec2(0); vD = vec4(1); vG = 0.; vDay = 0.; vT = vec3(1,0,0); gl_Position = vec4(2,2,2,1);
         float heat, q; vec3 p = at(D.x,id,heat); if (D.w <= .002) return;
         vec3 e = at(D.x+.012,id,q) - at(D.x-.012,id,q); float el = length(e); e = el > 1e-6 ? e/el : vec3(1,0,0);
-        vec3 kick = normalize(g.xyz-.5) * heat*heat * .012 * (1.+sin(uNow*23.+g.w*40.)*.3); p += kick;                     // a touched dash jumps
+        vec3 kick = normalize(g.xyz-.5) * heat*heat * .008 * (1.+sin(uNow*23.+g.w*40.)*.3); p += kick;                     // a touched dash jumps
         e = normalize(e + (g.yzw-.5) * heat * 1.2);
         vec4 c = projectionMatrix*modelViewMatrix*vec4(p,1), ca = projectionMatrix*modelViewMatrix*vec4(p-e*D.y*.5,1), cb = projectionMatrix*modelViewMatrix*vec4(p+e*D.y*.5,1);
         if (min(c.w,min(ca.w,cb.w)) < .02) return;
@@ -158,8 +158,8 @@ export function createThreads({
         vec2 s = vec2(position.x,position.y), ext = vec2(L+R+bx+1.5, R+by+1.5);
         vX = s*ext; vD = vec4(L+bx, R+by, bx/max(R,1.), floor(2.5 + g.x*2.)); vG = min(r/.75,1.) * (r > 1.5 ? 1. : .8);
         float spark = g.y > .93 ? 3.2 : 1.; float sweep = (L+R)*R / ((L+R+bx)*(R+by));
-        vec3 col = mix(uColor, uTint, step(.6,h.w)*.75); col = mix(col, uHot, clamp((spark-1.)*.3 + heat*.6,0.,.85));
-        vC = col * D.w * sweep * depthFade(c) * mix(.5,1.4,g.z) * spark * (1.+heat*2.5) * min(r/.75,1.);
+        vec3 col = mix(uColor, uTint, step(.6,h.w)*.5); col = mix(col, uHot, clamp((spark-1.)*.3 + heat*.6,0.,.85));
+        vC = col * D.w * sweep * depthFade(c) * (.35 + 2.4*pow(g.z,4.)) * spark * (1.+heat*2.5) * min(r/.75,1.);
         vDay = dayAt(c); vT = vec3(t, min(D.w,1.)); c.xy += (t*vX.x + n*vX.y) / uRes * 2. * c.w; gl_Position = c;
       }`, fragmentShader: /* glsl */`
       precision highp float; in vec3 vC; in vec2 vX; in vec4 vD; in float vG, vDay; in vec3 vT; uniform vec3 uColor; uniform vec2 uRes; uniform sampler2D tScene; uniform float uScene; uniform float uDashLight, uGlass; out vec4 o;
@@ -168,8 +168,8 @@ export function createThreads({
         float n = vD.w, pitch = 2.*(L+R)/n, bx = (fract((vX.x+L+R)/pitch)-.5)*pitch;                                       // beads
         vec2 m = vec2(bx, vX.y)/R; float rr = min(dot(m,m),1.), z = sqrt(1.-rr), seen = smoothstep(1.2,3.5,R)*(1.-clamp(vD.z,0.,1.));
         float rim = pow(1.-z,2.2), spec = pow(max(dot(vec3(m,z), normalize(vec3(-.35,.55,.75))),0.),18.);
-        float bead = mix(1., .42 + .75*rim + 2.6*spec + .25*z, seen) * mix(1., 1.-.5*smoothstep(.55,1.,rr), .7);
-        float a = uGlass * uScene * cov * vG * vT.z * (1.-.55*clamp(vD.z,0.,1.)); vec2 bend = (vT.xy*m.x + vec2(-vT.y,vT.x)*m.y) * R * (1.6*rr + .4) * seen;
+        float bead = mix(1., .3 + 1.1*rim + 5.*spec + .5*z*z, seen) * mix(1., 1.-.5*smoothstep(.55,1.,rr), .7);
+        float a = uGlass * uScene * mix(.55,.9,vDay) * cov * vG * vT.z * (1.-.55*clamp(vD.z,0.,1.)); vec2 bend = (vT.xy*m.x + vec2(-vT.y,vT.x)*m.y) * R * (1.6*rr + .4) * seen;
         vec3 room = texture(tScene, clamp((gl_FragCoord.xy - bend*2.2)/uRes,0.,1.)).rgb, body = room * mix(vec3(1), vec3(.86,.5,.66)*(1.-.55*rim*seen), mix(.55,1.,vDay));
         o = vec4(vC * uDashLight * cov * bead * mix(1.,1.25,vDay) + body * a, a);
       }` });
@@ -257,7 +257,7 @@ export function fieldLines({ radius = .11, points = 32, loose = .06, stray = .03
     uSweep: { value: new THREE.Vector4(0, 0, 0, 1) },                        // where a sweep starts (units of radius), w = seconds per radius
     uSquash: { value: .86 }, uSkin: { value: 1 }, uTurn: { value: new THREE.Matrix3() }, uFlow: { value: 0 }, uFuzz: { value: 0 }, uCarry: { value: .3 }, uClock: { value: 0 },
     uHalf: { value: new THREE.Vector4(0, 0, 1, 0) },                         // threads on this side (unit direction) are already dashes, w = how much
-    uClump: { value: .3 },                                                   // threads gather into sheets with gaps between
+    uClump: { value: .75 },                                                   // threads gather into sheets with gaps between
     uPinch: { value: new THREE.Vector4(0, 0, 0, 0) },                                  // near this local point threads shrink to dashes, w = how much
     uA: { value: new THREE.Vector3() }, uB: { value: new THREE.Vector3() }, uTaut: { value: 0 },
     uPull: { value: new THREE.Vector4(1, 0, 0, 1) },                         // axis, stretch factor (volume kept)
@@ -287,16 +287,16 @@ export function fieldLines({ radius = .11, points = 32, loose = .06, stray = .03
     for (int i=0;i<${Math.ceil(points / 2)};i++) { float m = min(n-float(i),1.); if (m <= 0.) break;
       vec3 e = field(p,nr); if (nr < .055) break; e = normalize(e+1e-6); vec3 e2 = field(p+e*sg*st*.5,nr); e2 = normalize(e2+1e-6 + wob(p,h.w)*uFuzz);
       p += e2*sg*st*m*min(1.,nr/st*.8); float r = length(p); p *= mix(1., rho/max(r,1e-3), keep*smoothstep(.05,.45,nr)*m); }
-    field(p,nr); float light = smoothstep(.02,.45,l) * (.3 + 2.9*exp(-nr*nr/.03) + .7*exp(-nr*nr/.35)) * mix(1.,smoothstep(0.,.16,s)*smoothstep(1.,.84,s),.75) * (wild ? .55 : 1.);
+    field(p,nr); float light = smoothstep(.02,.45,l) * mix(1., .06 + 1.5*smoothstep(-.7,1.5,wob(seed(id,h)*.5,.1).x+wob(seed(id,h)*.6,.7).z), uClump) * (.3 + 2.9*exp(-nr*nr/.03) + .7*exp(-nr*nr/.35)) * mix(1.,smoothstep(0.,.16,s)*smoothstep(1.,.84,s),.75) * (wild ? .55 : 1.);
     vec3 P = shapeAll(p);
     if (uTaut > .001) { float t = s, ang = h.x*6.2832, fan = sqrt(h.w)*pow(max(sin(3.14159*t),0.),.8); vec3 ax = normalize(uB-uA+1e-5), u = normalize(cross(ax,vec3(.31,.9,.27))), w = cross(ax,u);
-      vec3 q = mix(uA,uB,t) + (u*cos(ang)+w*sin(ang))*fan*uR*mix(.95,.16,uTaut) + (h.xyz-.5)*uR*.07; P = mix(P,q,smoothstep(0.,1.,uTaut)); light = mix(light, .9, uTaut); }
+      vec3 q = mix(uA,uB,t) + (u*cos(ang)+w*sin(ang))*fan*uR*mix(.95,.34,uTaut) + (h.xyz-.5)*uR*.07; P = mix(P,q,smoothstep(0.,1.,uTaut)); light = mix(light, .22 + 1.8*pow(abs(2.*t-1.),6.), uTaut); }
     return vec4(P, light); }
   vec4 threadDash(int id, int layer, vec4 h){
     if (isLoose(h)) { int b = id % ${MAX_BURST}; float u = uBurst[b].w/mix(.6,1.25,h.z); if (layer > 0 || u >= 1. || uBurstD[b].w <= 0.) return vec4(0); return vec4(.5, .15*uR, .024*uR, smoothstep(0.,.08,u)*(1.-u*u)*1.6); }
     vec4 g = hash4(id*3+layer*7919+11); float l = lenOf(seed(id,h),h), hl = halfLen(l,h), sh = 1.-smoothstep(.04,.42,l);   // sh: 1 = pure dash
     float lit = layer == 0 ? 1. : 0., rider = step(1.-uCarry, g.x), go = fract(g.y + uFlow*mix(.6,1.5,g.z)*sign(g.w-.2)), u = mix(go,.5,smoothstep(.15,.9,sh)), edge = smoothstep(0.,.1,go)*smoothstep(1.,.9,go);
-    float a = max(lit*sh, rider*edge*.95*(1.-sh)); return vec4(u, uR*mix(.125,.17,sh), uR*mix(.0125,.026,sh)*mix(.8,1.2,g.w), a); }
+    float a = max(lit*sh, rider*edge*.95*(1.-sh)); return vec4(u, uR*mix(.125,.17,sh), uR*mix(.0125,.0215,sh)*mix(.8,1.2,g.w), a); }
   `;
   return { shape, uniforms };
 }

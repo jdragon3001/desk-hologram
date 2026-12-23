@@ -185,7 +185,7 @@ class Human:
     # ---- hand model
     def _hand(s, q):
         r = s.rest; H = lambda b: r[f'{b}.{q}']['head']; T = lambda b: r[f'{b}.{q}']['tail']; w = H('wrist'); mid = nrm(H('finger3-1') - w)
-        n = np.cross(H('finger2-1') - w, H('finger5-1') - w) * (1 if q == 'L' else -1); n = nrm(n)   # out of the palm; sign tested below
+        n = np.cross(H('finger2-1') - w, H('finger5-1') - w) * (-1 if q == 'L' else 1); n = nrm(n)   # out of the palm
         F = basis(mid, n)                                         # columns: forward, palm normal, their cross
         t = F[:, 2] if F[:, 2] @ (H('finger2-1') - H('finger5-1')) > 0 else -F[:, 2]
         return dict(f=F[:, 0], n=F[:, 1], t=t, wrist=w)
@@ -257,7 +257,8 @@ class Human:
             if H is None:                                                    # hanging or resting on the thigh
                 H = dict(anchor='wrist', at=s.O + s.Y @ np.array([sg * .17, -.40, pos['upperleg01.' + q][2] + .12] if 0 else [sg * .20, -.30, r['pelvis.' + q]['head'][2] + .10]), f=s.Y @ np.array([-sg * .25, -1, -.15]), n=np.array([0, 0, -1.]), sh=shape('rest'), idle=True)
             h = s.hand[q]; sh = H['sh']; J, pads = s.hand_joints(q, sh); Fw = basis(H['f'], H['n']); Fr = basis(h['f'], h['n']); Rw = Fw @ Fr.T; Rl = s.Y.T @ Rw     # world and body-local hand rotation
-            off = dict(wrist=np.zeros(3), tip=pads[1] if H.get('pad', 0) else J[8] + nrm(J[8] - J[7]) * .006, palm=(J[0] + J[5] + J[17]) / 3 + h['n'] * .014 + h['f'] * .008, pinch=(pads[0] + pads[1]) / 2, middle=J[12])[H['anchor']]
+            offs = dict(wrist=np.zeros(3), tip=pads[1] if H.get('pad', 0) else J[8] + nrm(J[8] - J[7]) * .006, palm=(J[0] + J[5] + J[17]) / 3 + h['n'] * .014 + h['f'] * .008, pinch=(pads[0] + pads[1]) / 2, middle=J[12])
+            off = offs[H['anchor']] * (1 - H.get('mix', 0)) + offs[H.get('anchor2', H['anchor'])] * H.get('mix', 0)
             wrist = s.Y.T @ (np.asarray(H['at']) - s.O) - Rl @ off
             # two-bone arm
             ua, la, wr = f'upperarm01.{q}', f'lowerarm01.{q}', f'wrist.{q}'; S = pos[f'shoulder01.{q}'] + D[f'shoulder01.{q}'] @ (r[ua]['head'] - r[f'shoulder01.{q}']['head'])

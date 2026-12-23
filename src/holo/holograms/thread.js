@@ -43,7 +43,7 @@ export default {
       q.setFromEuler(e.set(tilt, forced ? 0 : turn, tilt * .7));
       order.forEach((hi, i) => { const h = hubs[hi], d = pose.h[i]; if (d) { h.to.set(d[0], d[1] * flip, d[2]).applyQuaternion(q); if (!forced) h.to.add(a.set(r(-.18, .18), r(-.18, .18), r(-.18, .18))); if (h.to.length() > .96) h.to.setLength(.96); h.tw = d[3] * (forced ? 1 : r(.75, 1.2)); if (Math.abs(h.w) < .05) h.p.copy(h.to); } else h.tw = 0; });
     }
-    function pulse(depth, from, hold = .06, delay = 0) { pulses.push({ t: t + delay, depth, down: r(.13, .19), hold, up: r(.18, .3) }); if (pulses.length > 8) pulses.shift(); sweepNow.copy(from ?? hubs[rnd() * HUBS | 0].p); if (!delay) U.uSweep.value.set(sweepNow.x, sweepNow.y, sweepNow.z, r(.07, .15)); }
+    function pulse(depth, from, hold = .06, delay = 0, fast = 0) { pulses.push({ t: t + delay, depth, down: fast ? .06 : r(.13, .19), hold, up: fast ? .2 : r(.18, .3) }); if (pulses.length > 8) pulses.shift(); sweepNow.copy(from ?? hubs[rnd() * HUBS | 0].p); if (!delay) U.uSweep.value.set(sweepNow.x, sweepNow.y, sweepNow.z, fast || r(.07, .15)); }
     function spray(p, d, speed) { const i = bi++ % MAX_BURST; U.uBurst.value[i].set(p.x, p.y, p.z, 0); U.uBurstD.value[i].set(d.x, d.y, d.z, speed); }
     const localR = (p, o) => o.copy(p).divideScalar(R);
     const kickHubs = (from, k) => { for (const h of hubs) { c.copy(h.p).sub(from); const d = c.length() + .15; h.v.addScaledVector(c.divideScalar(d), k / (.35 + d)); } };
@@ -78,7 +78,7 @@ export default {
       for (let i = 0, j = hn - 1; i < TRAIL; i++) { const want = t - i / 40; while (j > 0 && j > hn - 60 && histT[j % 64] > want) j--; const n = Math.min(j + 1, hn - 1), ta = histT[j % 64], tb = histT[n % 64]; U.uLen.value[i] = tb > ta && want >= ta ? lerp(hist[j % 64], hist[n % 64], clamp((want - ta) / (tb - ta), 0, 1)) : hist[j % 64]; }
 
       // ---- one side is often dashes while the rest is hair; the side wanders
-      halfT -= dt * slow; if (halfT <= 0) { halfT = r(1.2, 3.2); halfTo = rnd() < .3 ? 0 : r(.45, .95); sideTo.copy(hubs[rnd() * HUBS | 0].p).add(b.set(r(-.5, .5), r(-.6, .3), r(-.3, .6))).normalize(); }
+      halfT -= dt * slow; if (halfT <= 0) { halfT = r(1.2, 3.2); halfTo = rnd() < .3 ? 0 : r(.7, 1.05); sideTo.copy(hubs[rnd() * HUBS | 0].p).add(b.set(r(-.5, .5), r(-.6, .3), r(-.3, .6))).normalize(); }
       half = damp(half, forced ? 0 : halfTo * (1 - quiet * .7), 2.6, dt); side.lerp(sideTo, 1 - Math.exp(-1.6 * dt)).normalize(); U.uHalf.value.set(side.x, side.y, side.z, half);
       // ---- write the field
       for (let i = 0; i < HUBS; i++) { const h = hubs[i]; U.uHub.value[i].set(h.p.x, h.p.y, h.p.z, h.w * (1 - held * .3)); }
@@ -108,9 +108,9 @@ export default {
     }
     return {
       object: th.object, emitters, update, threads: th,
-      poke(x) { const p = x?.p ?? a.set(0, 0, R), s = clamp((x?.v?.length?.() ?? .3) / .6, .4, 1.3); localR(p, b); th.ripple(p, s * 1.1); kickHubs(b, 1.9 * s); pulse(.75 + .25 * s, b, .1); c.copy(b).normalize(); spray(b, c, 2 * s + .6); spray(b, a.copy(c).negate(), 1.4 * s); poseT = Math.min(poseT, .35); },
+      poke(x) { const p = x?.p ?? a.set(0, 0, R), s = clamp((x?.v?.length?.() ?? .3) / .6, .4, 1.3); localR(p, b); th.ripple(p, s * 1.1); kickHubs(b, .9 * s); pulse(.6 + .25 * s, b, .02, 0, .19); c.copy(b).normalize(); spray(b, c, 2 * s + .6); spray(b, a.copy(c).negate(), 1.4 * s); poseT = Math.min(poseT, .35); },
       hold() { pulse(.35, null, .1); }, release() { th.ripple(a.set(0, 0, 0), .7); stretchV += 3; },
-      stretch() {}, snap() { stretchV += 14; stretchK = 1.35; th.ripple(a.copy(A).add(B).multiplyScalar(.5), 1.3); pulse(.9, V(), .05, .12); spray(localR(A, b), a.copy(A).normalize(), 2); spray(localR(B, b), a.copy(B).normalize(), 2); poseT = .2; },
+      stretch() {}, snap() { stretchV += 5; stretchK = 1.22; th.ripple(a.copy(A).add(B).multiplyScalar(.5), .9); pulse(.9, V(), .05, .12); spray(localR(A, b), a.copy(A).normalize(), 2); spray(localR(B, b), a.copy(B).normalize(), 2); poseT = .2; },
       throw(v) { pulse(.6, null, .15); spray(a.set(0, 0, 0), body.dirToLocal(v, V()).normalize().negate(), 3); },
       wave(d) { body.dirToLocal(d, a).normalize(); gust.addScaledVector(a, -1.6); pulse(.5, a.clone().negate(), .05); spray(a.clone().multiplyScalar(-.6), a, 3); },
       call() { pulse(.4, null); }, clap() { th.ripple(a.set(0, 0, 0), 1.3); pulse(1, V(), .22); for (let i = 0; i < 3; i++) { a.set(r(-1, 1), r(-1, 1), r(-1, 1)).normalize(); spray(b.copy(a).multiplyScalar(.6), a, 2.6); } },

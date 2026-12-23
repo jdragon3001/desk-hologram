@@ -13,6 +13,7 @@ export function createRoom(ctx, opt = {}) {
     desk: null, walls: [], light: { dir: V([.3, .8, .5]).normalize(), color: new THREE.Color(1, .95, .88), ambient: new THREE.Color(.35, .36, .4), level: .4 },
     camera: { noise: { a: 1e-5, b: 4e-4 }, blur: .8, black: .01 }, spot: { mode: 'air', pos: V([0, -.02, -.6]) },
     stats: {}, bg: null, k: null, hf: null,
+    settle() { return room.impl.settle?.(); },
     raycast(u, v) {
       const k = room.k; if (!k) return null; const o = rayDir(k, u, v, [0, 0, 0]), z = sample(room.bg, k.w, k.h, u, v), point = V(o).multiplyScalar(z);
       let normal = V(normalAt(room.bg, k, u, v)), kind = 'object';
@@ -25,11 +26,11 @@ export function createRoom(ctx, opt = {}) {
     relearn() { room.impl.relearn?.(); }, dispose() { room.impl.dispose?.(); },
   };
   // used by both sources: a learned background arrived
-  room.setBackground = (bg, w, h, fovY, pitch) => {
-    if (!room.bgDepthTex || room.bgDepthTex.image.width !== w) { room.bgDepthTex = depthTexture(w, h); room.depthTex ??= depthTexture(w, h); }
-    room.bg = bg; room.k = camOf(w, h, fovY, pitch); putFlipped(room.bgDepthTex, bg, w, h); room.setCamera(fovY, pitch); room.hf = heightField(bg, room.k, room.desk ? room.desk.y : -.4);
+  room.setBackground = (bg, w, h, fovY, pitch, roll = 0, hf = null) => {
+    if (!room.bgDepthTex || room.bgDepthTex.image.width !== w || room.bgDepthTex.image.height !== h) { room.bgDepthTex = depthTexture(w, h); room.depthTex ??= depthTexture(w, h); }
+    room.bg = bg; room.k = camOf(w, h, fovY, pitch, roll); putFlipped(room.bgDepthTex, bg, w, h); room.setCamera(fovY, pitch, roll); room.hf = hf ?? heightField(bg, room.k, room.desk ? room.desk.y : -.4);
   };
-  room.setCamera = (fovY, pitch) => { room.fovY = fovY; room.pitch = pitch; const c = ctx.camera; c.fov = fovY; c.position.set(0, 0, 0); c.rotation.set(pitch, 0, 0); c.updateProjectionMatrix(); c.updateMatrixWorld(true); };
+  room.setCamera = (fovY, pitch, roll = 0) => { room.fovY = fovY; room.pitch = pitch; room.roll = roll; const c = ctx.camera; c.fov = fovY; c.position.set(0, 0, 0); c.rotation.set(pitch, 0, roll); c.updateProjectionMatrix(); c.updateMatrixWorld(true); };
 
   const size = () => { const w = ctx.frame?.w || 1280, h = ctx.frame?.h || 720; if (room.depthRT?.width === w && room.depthRT.height === h) return; room.depthRT?.dispose(); room.hand?.rt.dispose(); room.depthRT = rt(w, h, { type: THREE.FloatType, format: THREE.RGBAFormat }); room.hand = new HandPass(w, h); room.impl?.resize?.(w, h); };
   size();

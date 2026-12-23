@@ -1,8 +1,8 @@
 // Pure geometry on a depth map (Float32, metres along the view axis, top-left row first). No three.js, no DOM:
 // shared by the page, the worker and the Node checks. World: camera at the origin, y up, camera looks to -Z then pitched.
-export const camOf = (w, h, fovY, pitch) => { const ty = Math.tan(fovY * Math.PI / 360); return { w, h, ty, tx: ty * w / h, s: Math.sin(pitch), c: Math.cos(pitch), fovY, pitch }; };
-// view (x right, y up, z towards viewer) -> world, camera pitched by `pitch` rad about +X (negative = looking down)
-export const toWorld = (k, x, y, z, o) => { o[0] = x; o[1] = y * k.c - z * k.s; o[2] = y * k.s + z * k.c; return o; };
+export const camOf = (w, h, fovY, pitch, roll = 0) => { const ty = Math.tan(fovY * Math.PI / 360); return { w, h, ty, tx: ty * w / h, s: Math.sin(pitch), c: Math.cos(pitch), sr: Math.sin(roll), cr: Math.cos(roll), fovY, pitch, roll }; };
+// view (x right, y up, z towards viewer) -> world = Rx(pitch) Rz(roll) view; pitch negative = looking down
+export const toWorld = (k, x, y, z, o) => { const X = x * k.cr - y * k.sr; y = x * k.sr + y * k.cr; x = X; o[0] = x; o[1] = y * k.c - z * k.s; o[2] = y * k.s + z * k.c; return o; };
 export const rayDir = (k, u, v, o) => toWorld(k, (u * 2 - 1) * k.tx, (1 - v * 2) * k.ty, -1, o);   // z-normalised: point = dir*depth
 export function sample(d, w, h, u, v) {
   const x = Math.min(w - 1, Math.max(0, Math.floor(u * w))), y = Math.min(h - 1, Math.max(0, Math.floor(v * h))); return d[y * w + x];
@@ -35,5 +35,8 @@ export function heightField(d, k, y0, cell = .02, half = 1.6) {
     rayDir(k, (x + .5) / k.w, (y + .5) / k.h, o); const X = Math.floor((o[0] * z + half) / cell), Z = Math.floor(-o[2] * z / cell), H = o[1] * z;
     if (X >= 0 && X < n && Z >= 0 && Z < n && H < y0 + .6 && H > g[Z * n + X]) g[Z * n + X] = H;
   }
+  return hfOf({ g, n, cell, half });
+}
+export function hfOf({ g, n, cell, half }) {
   return { g, n, cell, half, at(x, z) { const X = Math.floor((x + half) / cell), Z = Math.floor(-z / cell); const v = X >= 0 && X < n && Z >= 0 && Z < n ? g[Z * n + X] : -1e9; return v > -1e8 ? v : -1e9; } };
 }

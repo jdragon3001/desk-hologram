@@ -1,0 +1,42 @@
+"""Depth Anything 3 on this Mac (Metal). Loads only the network, not its app, so none of its heavy extras are needed."""
+import os, sys; os.environ.setdefault('PYTORCH_ENABLE_MPS_FALLBACK', '1')
+import numpy as np, torch, cv2
+HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.join(HERE, 'third_party/da3/src'))
+DEV = 'mps' if torch.backends.mps.is_available() else 'cpu'
+MEAN, STD = np.array([.485, .456, .406], np.float32), np.array([.229, .224, .225], np.float32)
+
+
+def size14(w, h, long=504):
+    k = long / max(w, h); return max(14, round(w * k / 14) * 14), max(14, round(h * k / 14) * 14)
+
+
+def load(name):
+    from huggingface_hub import hf_hub_download; from safetensors.torch import load_file
+    from depth_anything_3.cfg import create_object, load_config; from depth_anything_3.registry import MODEL_REGISTRY
+    repo, cfg = {'multi': ('depth-anything/DA3-LARGE-1.1', 'da3-large'), 'metric': ('depth-anything/DA3METRIC-LARGE', 'da3metric-large')}[name]
+    try: p = hf_hub_download(repo, 'model.safetensors', local_files_only=True)
+    except Exception: p = hf_hub_download(repo, 'model.safetensors')
+    net = create_object(load_config(MODEL_REGISTRY[cfg])); sd = {k.removeprefix('model.'): v for k, v in load_file(p).items()}
+    miss, extra = net.load_state_dict(sd, strict=False); miss = [m for m in miss if 'gs_' not in m]
+    if miss: raise RuntimeError(f'{repo}: missing weights {miss[:4]}')
+    return net.eval().to(DEV)
+
+
+@torch.inference_mode()
+def run(net, rgb, w2c=None, K=None):
+    """rgb: list of uint8 images at the network size. Returns depth, conf, w2c (N,3,4), K at that size."""
+    x = torch.from_numpy(np.stack([(i.astype(np.float32) / 255 - MEAN) / STD for i in rgb]).transpose(0, 3, 1, 2))[None].to(DEV)
+    ex = ix = None; s = 1.
+    if w2c is not None:
+        E = np.tile(np.eye(4), (len(rgb), 1, 1)); E[:, :3] = w2c; E = E @ np.linalg.inv(E[0]); C = np.linalg.inv(E)[:, :3, 3]; s = max(float(np.median(np.linalg.norm(C, axis=1))), 1e-3); E[:, :3, 3] /= s
+        ex, ix = torch.from_numpy(E).float()[None].to(DEV), torch.from_numpy(np.broadcast_to(K, (len(rgb), 3, 3)).copy()).float()[None].to(DEV)
+    with torch.autocast(DEV, dtype=torch.float16, enabled=DEV == 'mps'): o = net(x, ex, ix, [], False, False, 'saddle_balanced')
+    g = lambda k: o[k][0].float().cpu().numpy() if k in o and o[k] is not None else None
+    r = dict(depth=g('depth'), conf=g('depth_conf'), w2c=g('extrinsics'), K=g('intrinsics'), sky=g('sky')); del o, x
+    if DEV == 'mps': torch.mps.empty_cache()
+    r['depth'] = r['depth'].reshape(len(rgb), *rgb[0].shape[:2]); return r
+
+
+def free():
+    import gc; gc.collect()
+    if DEV == 'mps': torch.mps.empty_cache()

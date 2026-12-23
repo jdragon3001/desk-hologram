@@ -80,7 +80,7 @@ void main(){
     S += I * (a * a / (PI * k * k)) * .25 / max(.35, dot(v, n)) * f * sat(nl + s * .5) * (1. - m.x); dir += L * luma(I) * max(nl + s, .05); }
   if (m.x > .01 && uGridOn > .5) {                                                               // desk: the light has the hologram's own shape
     vec3 e = vec3(0.); vec2 q = vec2(0.); float w = 1e-6; float h = max(uMain.y - p.y, .03);
-    for (int y = 0; y < 8; y++) for (int x = 0; x < 8; x++) { vec3 c = texelFetch(tGrid, ivec2(x, y), 0).rgb; vec2 xz = uTop.xy + (vec2(x, y) + .5 - 4.) / 4. * uTop.z * vec2(1, -1); vec2 d = xz - p.xz; float r2 = dot(d, d) + h * h, k = h / (r2 * sqrt(r2)), l = luma(c); e += mix(uTot * l / luma(uTot + 1e-6), c, .35) * k; q += d * l * k; w += l; }
+    for (int y = 0; y < 8; y++) for (int x = 0; x < 8; x++) { vec3 c = texelFetch(tGrid, ivec2(x, y), 0).rgb; vec2 xz = uTop.xy + (vec2(x, y) + .5 - 4.) / 4. * uTop.z * vec2(1, -1); vec2 d = xz - p.xz; float r2 = dot(d, d) + h * h, k = h / (r2 * sqrt(r2)), l = luma(c) + 1e-4; e += mix(uTot * l / luma(uTot + 1e-6), c, .35) * k; q += d * l * k; w += l; }
     e *= luma(uTot) / (w * PI); E = mix(E, e, m.x); dir = mix(dir, vec3(q.x, h, q.y), m.x); }
   vec3 tl = uMain.xyz - p; float dist = length(tl); tl /= dist + 1e-5; float ang = clamp(uMain.w / dist, .05, 1.2), vis = 1.;
   if (luma(E) > 1e-5) { if (fore < .5) { vis = sphereBlock(p, tl, dist, ang); if (m.x > .3) vis *= mix(1., march(p + vec3(0, .004, 0), uMain.xyz, ign(gl_FragCoord.xy)), .85); } }
@@ -91,7 +91,9 @@ void main(){
 
 // The relit room at camera size
 export const ROOM = CAM + /* glsl */`
-uniform sampler2D tV, tClean, tLow, tLow2, tE, tS, tI, tG, tTop, tMir, tMirB; uniform vec2 uPx; uniform float uLight, uGloss, uPatch, uGridOn, uTopMean, uExpo; uniform vec4 uTop, uRoomA; uniform mat4 uMirM; uniform float uDeskY; uniform vec4 uFoot;
+uniform sampler2D tV, tClean, tLow, tLow2, tE, tS, tI, tG, tTop, tMir, tMirB; uniform vec2 uPx; uniform sampler2D tAvg; uniform float uLight, uGloss, uPatch, uGridOn, uExpo; uniform vec4 uTop;
+#define uRoomA texture(tAvg, vec2(.5))
+ uniform mat4 uMirM; uniform float uDeskY; uniform vec4 uFoot;
 vec4 bilat(sampler2D t, vec2 uv, float z){                                                       // half size to full size without leaking over edges
   vec2 s = vec2(textureSize(t, 0)), q = uv * s - .5, f = fract(q); ivec2 b = ivec2(floor(q)), mx = ivec2(s) - 1; vec4 c = vec4(0.); float w = 1e-5;
   for (int y = 0; y < 2; y++) for (int x = 0; x < 2; x++) { ivec2 i = clamp(b + ivec2(x, y), ivec2(0), mx); float k = (x == 0 ? 1. - f.x : f.x) * (y == 0 ? 1. - f.y : f.y) + .002; k *= 1. / (.004 + abs(texelFetch(tG, i, 0).w - z) / z); c += texelFetch(t, i, 0) * k; w += k; } return c / w; }
@@ -137,7 +139,9 @@ export const BLOOMUP = /* glsl */`uniform sampler2D tV, tB; uniform vec2 uPx; un
 
 // The camera: softness, bloom, roll-off, black level, grain, screen curve, dither
 export const FINAL = WARP + /* glsl */`
-uniform sampler2D tHolo, tRoom, tBloom, tLow2, tNoise; uniform vec2 uPx, uCam, uSeed, uNoise; uniform float uSoft, uBloom, uBlack, uGrain, uTintK; uniform vec4 uRoomA;
+uniform sampler2D tHolo, tRoom, tBloom, tLow2, tNoise; uniform vec2 uPx, uCam, uSeed, uNoise; uniform float uSoft, uBloom, uBlack, uGrain, uTintK; uniform sampler2D tAvg;
+#define uRoomA texture(tAvg, vec2(.5))
+
 vec3 srgb(vec3 c){ return mix(c * 12.92, 1.055 * pow(max(c, 1e-6), vec3(1. / 2.4)) - .055, step(.0031308, c)); }
 vec3 cubic(sampler2D t, vec2 uv){ vec2 s = vec2(textureSize(t, 0)), p = uv * s, c = floor(p - .5) + .5, f = p - c, w0 = f * (-.5 + f * (1. - .5 * f)), w1 = 1. + f * f * (-2.5 + 1.5 * f), w2 = f * (.5 + f * (2. - 1.5 * f)), w3 = f * f * (-.5 + .5 * f), w12 = w1 + w2, a = (c - 1.) / s, b = (c + w2 / w12) / s, d = (c + 2.) / s;
   vec3 r = texture(t, vec2(b.x, a.y)).rgb * w12.x * w0.y + texture(t, vec2(a.x, b.y)).rgb * w0.x * w12.y + texture(t, b).rgb * w12.x * w12.y + texture(t, vec2(d.x, b.y)).rgb * w3.x * w12.y + texture(t, vec2(b.x, d.y)).rgb * w12.x * w3.y; return max(r / (w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y), 0.); }

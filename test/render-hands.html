@@ -1,0 +1,66 @@
+<!doctype html><meta charset="utf-8"><title>Rendered hands</title>
+<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js","three/addons/":"/node_modules/three/examples/jsm/"}}</script>
+<script type="module">
+// A real hand mesh (WebXR generic hand, MIT) follows the made-up motions, in photographed rooms, with motion blur and grain. Every
+// picture goes through the app's own worker. window.render(jobs) returns true joints beside the tracker's raw answers.
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
+import { createSyntheticHands, rng } from '/src/hands/synthetic.js';
+const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), W = 1280, H = 720, NAMES = ['wrist', ...['thumb', 'index-finger', 'middle-finger', 'ring-finger', 'pinky-finger'].flatMap(f => (f === 'thumb' ? ['metacarpal', 'phalanx-proximal', 'phalanx-distal', 'tip'] : ['phalanx-proximal', 'phalanx-intermediate', 'phalanx-distal', 'tip']).map(p => f + '-' + p))];
+const SKIN = [0xf0c8ac, 0xd9a07c, 0xb97a55, 0x8a5437, 0x54301f], ROOMS = ['comfy_cafe', 'lythwood_room', 'warm_bar', 'reading_room'];
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); renderer.setSize(W, H, false); renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.shadowMap.enabled = true;
+const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(60, W / H, .02, 30); camera.rotation.x = -.2; camera.updateMatrixWorld(true);
+const sun = new THREE.DirectionalLight(0xffffff, 2); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); Object.assign(sun.shadow.camera, { left: -.5, right: .5, top: .5, bottom: -.5, near: .1, far: 4 }); sun.shadow.bias = -.0006; sun.shadow.normalBias = .003; scene.add(sun, sun.target);
+const desk = new THREE.Mesh(new THREE.PlaneGeometry(3, 1.6), new THREE.MeshStandardMaterial({ color: 0x5b3a22, roughness: .5 })); desk.rotation.x = -Math.PI / 2; desk.receiveShadow = true; scene.add(desk);
+const m = new THREE.Matrix4(), m2 = new THREE.Matrix4(), a = V(), b = V(), c = V();
+const basis = (o, d, l) => { a.copy(d).normalize(); b.copy(l).addScaledVector(a, -l.dot(a)).normalize(); c.crossVectors(b, a); return o.makeBasis(b, a, c); };
+async function loadHand(side) {
+  const g = await new GLTFLoader().loadAsync(`/vendor/hands/${side}.glb`), root = g.scene, bones = {}; root.updateMatrixWorld(true); let mesh; root.traverse(o => { if (o.isSkinnedMesh) mesh = o; });
+  for (const b of mesh.skeleton.bones) bones[b.name] = b; const rest = mesh.skeleton.boneInverses.map(i => i.clone().invert()), idx = Object.fromEntries(mesh.skeleton.bones.map((b, i) => [b.name, i]));
+  const at = n => V().setFromMatrixPosition(rest[idx[n]]), R = NAMES.map(at), lat = V().subVectors(at('index-finger-phalanx-proximal'), at('pinky-finger-phalanx-proximal')).normalize();
+  // how far does flesh reach past the tip bone? the tracker's tip point is near the end of the finger, the mesh's is in its pad
+  const dir = V().subVectors(R[8], R[7]).normalize(), p = V(), P = mesh.geometry.attributes.position; let past = 0; for (let i = 0; i < P.count; i++) { p.fromBufferAttribute(P, i).applyMatrix4(mesh.bindMatrix).sub(R[8]); const k = p.dot(dir); if (p.clone().addScaledVector(dir, -k).length() < .012) past = Math.max(past, k); }
+  mesh.material = new THREE.MeshPhysicalMaterial({ color: SKIN[0], roughness: .55, sheen: .3, sheenRoughness: .5 }); mesh.frustumCulled = false; mesh.castShadow = mesh.receiveShadow = true; mesh.removeFromParent(); mesh.bind(mesh.skeleton, mesh.bindMatrix); const group = new THREE.Group(); scene.add(group); group.add(mesh); 
+  const arm = new THREE.Mesh(new THREE.CylinderGeometry(.029, .040, .26, 24, 1).translate(0, -.127, 0), mesh.material), cuff = new THREE.Mesh(new THREE.CylinderGeometry(.041, .05, .2, 24).translate(0, -.19, 0), new THREE.MeshStandardMaterial({ color: 0x33445a, roughness: .9 })); arm.scale.z = cuff.scale.z = .78; arm.castShadow = true; group.add(arm, cuff);
+  const latP = V(), dirP = V(), q = V(), f = V();
+  return { group, mesh, past, pose(J, size) { // J: 21 joints of the made-up hand
+    latP.subVectors(J[5], J[17]).normalize(); f.subVectors(J[9], J[0]).normalize(); const nP = V().crossVectors(f, latP).normalize(), nR = V().crossVectors(V().subVectors(R[9], R[0]).normalize(), lat).normalize();
+    const world = mesh.skeleton.bones.map(() => null), set = (name, pos, dp, lp, dr, lr, s) => { const i = idx[name]; if (i == null) return; const rot = basis(m, dp, lp).clone().multiply(basis(m2, dr, lr).clone().transpose()); const rp = V().setFromMatrixPosition(rest[i]); world[i] = new THREE.Matrix4().makeTranslation(pos).multiply(rot).multiply(new THREE.Matrix4().makeScale(s, s, s)).multiply(new THREE.Matrix4().makeTranslation(rp.negate())); };
+    const palmR = V().subVectors(R[9], R[0]); set('wrist', J[0], f, latP, palmR, lat, size);
+    for (let k = 0; k < 5; k++) { const o = 1 + k * 4;
+      if (k) { const n = ['', 'index', 'middle', 'ring', 'pinky'][k] + '-finger-metacarpal', rp = at(n).sub(R[0]), fr = palmR.clone().normalize(), l0 = lat.clone().addScaledVector(fr, -lat.dot(fr)).normalize(), n0 = V().crossVectors(fr, l0), l1 = latP.clone().addScaledVector(f, -latP.dot(f)).normalize(), n1 = V().crossVectors(f, l1), s = J[9].distanceTo(J[0]) / palmR.length(); set(n, J[0].clone().addScaledVector(f, rp.dot(fr) * s).addScaledVector(l1, rp.dot(l0) * s).addScaledVector(n1, rp.dot(n0) * s), f, latP, palmR, lat, size); }
+      for (let j = 0; j < 4; j++) { const i = o + j, e = Math.min(j, 2) + o; dirP.subVectors(J[e + 1], J[e]); const dr = V().subVectors(R[e + 1], R[e]); let lp = latP, lr = lat; if (!k) { lp = nP; lr = nR; }
+        q.copy(J[i]); if (j === 3) q.addScaledVector(dirP.normalize(), -(past * size - .004)); set(NAMES[i], q, dirP, lp, dr, lr, size); } }
+    for (let i = 0; i < world.length; i++) { const M = world[i]; mesh.skeleton.bones[i].matrixWorld.copy(M ?? new THREE.Matrix4()).multiply(rest[i]); mesh.skeleton.bones[i].matrixWorldAutoUpdate = false; } mesh.skeleton.update();
+    for (const x of [arm, cuff]) { x.position.copy(J[0]).addScaledVector(f, .012); x.quaternion.setFromRotationMatrix(basis(m, f, latP)); }
+  } };
+}
+const envs = {}, pm = new THREE.PMREMGenerator(renderer); async function room(n) { return envs[n] ??= await (async () => { const t = await new HDRLoader().loadAsync(`/media/truth/_assets/poly/hdris/${n}.hdr`); t.mapping = THREE.EquirectangularReflectionMapping; return { t, e: pm.fromEquirectangular(t).texture }; })(); }
+const big = new OffscreenCanvas(W, H).getContext('2d', { willReadFrequently: false }), sm = new OffscreenCanvas(640, 360), sg = sm.getContext('2d'), grain = new OffscreenCanvas(800, 520); { const g = grain.getContext('2d'), d = g.createImageData(800, 520), r = rng(5); for (let i = 0; i < d.data.length; i += 4) { d.data[i] = d.data[i + 1] = d.data[i + 2] = 255 * r(); d.data[i + 3] = 255; } g.putImageData(d, 0, 0); }
+const worker = new Worker('/src/hands/worker.js', { type: 'module' }); let next; const ask = (msg, tr) => new Promise((ok, no) => { next = d => d.type === 'error' ? no(new Error(d.error)) : ok(d); worker.postMessage(msg, tr ?? []); }); worker.onmessage = e => next(e.data); worker.onerror = e => next({ type: 'error', error: e.message });
+const ready = await ask({ type: 'init', faces: false }), hands = { left: await loadHand('left'), right: await loadHand('right') };
+let vt = 0; window.delegate = ready.delegate; window.past = hands.left.past; const r5 = v => Math.round(v * 1e5) / 1e5;
+window.render = async (jobs, keep = 0) => {
+  const out = [], pics = [];
+  for (const j of jobs) {
+    const rand = rng(j.seed * 31 + 7), dim = rand() < .3, z = -(.42 + .33 * rand()), home = V((rand() - .5) * .2, -.09 + .1 * rand() + z * .1, z), r = [.06, .085, .11][j.seed % 3], y = home.y - r - .06;
+    const body = { pos: home.clone(), home, radius: r, scale: 1 }, ctx = { t: 0, dt: 1 / 30, camera, host: { bodies: [body] }, room: { desk: { y } } }, H = createSyntheticHands(ctx, j.script, { noise: 0, seed: j.seed, side: j.seed % 2 ? 'left' : 'right', loop: false });
+    const e = await room(ROOMS[j.seed % 4]); scene.background = e.t; scene.environment = e.e; scene.backgroundBlurriness = .03; scene.backgroundRotation.y = scene.environmentRotation.y = rand() * 6.28; renderer.toneMappingExposure = dim ? .35 : .9; desk.position.set(0, y, home.z); sun.position.copy(home).add(V((rand() - .5) * 2, 1.2, .3 + rand())); sun.target.position.copy(home); sun.intensity = 1 + 2 * rand(); sun.color.setHSL(.08, .5 * rand(), .8);
+    for (const h of Object.values(hands)) h.mesh.material.color.set(SKIN[(rand() * 5) | 0]);
+    const rec = { ...j, ball: home.toArray(), r, desk: y, dim, frames: [] }; vt += 2;           // a gap, so the tracker starts afresh
+    for (let i = 0; i < 400; i++) {
+      ctx.t = i / 30; H.update(); if (H.done) break; const L = H.list, K = 3; rec.truth ??= { ...H.truth, dir: H.truth.dir?.toArray(), c: undefined }; rec.size ??= L[0]?.size;
+      const fast = Math.max(...L.map(h => h.vel[8].length())) > .15, n = fast ? K : 1; for (const s of ['left', 'right']) hands[s].group.visible = L.some(h => h.apparent === s);
+      for (let k = 0; k < n; k++) { for (const h of L) { const J = h.joints.map((p, q) => p.clone().addScaledVector(h.vel[q], n > 1 ? (k - 1) * .005 : 0)); hands[h.apparent].pose(J, h.size); } renderer.render(scene, camera); big.globalAlpha = 1 / (k + 1); big.drawImage(renderer.domElement, 0, 0); }
+      big.globalAlpha = 1; sg.imageSmoothingQuality = 'high'; sg.drawImage(big.canvas, 0, 0, 640, 360); sg.globalAlpha = dim ? .1 : .05; sg.drawImage(grain, -Math.random() * 150 | 0, -Math.random() * 150 | 0); sg.globalAlpha = 1;
+      if (keep && i % keep === 0) { const bl = await sm.convertToBlob({ type: 'image/jpeg', quality: .85 }), u = new Uint8Array(await bl.arrayBuffer()); let s = ''; for (const x of u) s += String.fromCharCode(x); pics.push([`${j.script}-${j.seed}-${String(i).padStart(3, '0')}`, btoa(s)]); }
+      const bmp = await createImageBitmap(sm), res = await ask({ bmp, id: i, t: vt, tx: Math.tan(Math.PI / 6) * 16 / 9, ty: Math.tan(Math.PI / 6), size: 1, raw: true }, [bmp]); vt += 1 / 30;
+      rec.frames.push({ t: r5(ctx.t), ms: +res.ms.toFixed(1), J: L.map(h => ({ side: h.side, apparent: h.apparent, p: h.joints.flatMap(p => p.toArray().map(r5)) })), det: res.out.map(d => ({ apparent: d.apparent, score: +d.score.toFixed(3), lm: Array.from(d.lm, r5), world: Array.from(d.world, r5) })) });
+    }
+    out.push(rec);
+  }
+  return { out, pics };
+};
+window.ready = true;
+</script>

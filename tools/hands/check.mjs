@@ -1,0 +1,32 @@
+// The numbers behind C1, C2 and C3. node tools/hands/check.mjs c1|c2|c3 [recording.json]
+// Recording: a real hand mesh in photographed rooms, with true joints and the raw answers of the app's own tracker.
+import fs from 'node:fs'; import path from 'node:path'; import * as THREE from 'three';
+import { run, world } from './try.mjs'; import { playback } from './replay.mjs';
+const what = process.argv[2], root = path.resolve(import.meta.dirname, '../..'), src = process.argv[3] ?? path.join(root, 'out/truth/hands.json'), v = process.argv.includes('--v');
+const LAT = +(process.env.LATENCY ?? .05);            // camera frame -> on screen, seconds. Measured in the app: see research/touch-feel.md
+const pct = (a, b) => (100 * a / b).toFixed(1) + '%', q = (a, p) => { a = a.slice().sort((x, y) => x - y); return a[Math.min(a.length - 1, a.length * p | 0)]; };
+const load = () => { if (!fs.existsSync(src)) { console.log(`no recording at ${src}: run node tools/hands/render.mjs ${path.relative(root, src)}`); process.exit(1); } return JSON.parse(fs.readFileSync(src)); };
+async function scene(rec, file, size) { const ctx = await world({ fps: 60, r: rec.r, home: new THREE.Vector3(...rec.ball), desk: rec.desk, seed: rec.seed, fov: file.fov, pitch: file.pitch }); ctx.host.update(); const B = ctx.body; ctx.hands = playback(ctx, rec, file, { latency: LAT, size }); return { ctx, B, hold: () => { B.pos.set(...rec.ball); B.vel.set(0, 0, 0); } }; }
+const say = (ok, line) => { console.log((ok ? 'PASS ' : 'FAIL ') + line); process.exitCode ||= ok ? 0 : 1; };
+const a = new THREE.Vector3();
+if (what === 'c1') {
+  const file = load(), rows = []; for (const known of [true, false]) { let good = 0, n = 0; const ds = [], ts = []; rows.length = 0;
+    for (const rec of file.tries.filter(r => r.script === 'poke')) {
+      const { ctx, B, hold } = await scene(rec, file, known ? rec.size : 1), H = ctx.hands, gap = i => { const h = H.truthAt[i][0]; return h.joints[8].distanceTo(a.set(...rec.ball)) - rec.r - h.radii[8]; };
+      let k = 0; while (k < rec.frames.length && gap(k) > 0) k++; if (!k || k >= rec.frames.length) continue; n++; const g0 = gap(k - 1), g1 = gap(k), tTrue = rec.frames[k - 1].t + (g0 / (g0 - g1)) / 30; let hit = null; const t0 = ctx.t;
+      while (!H.done && !hit) { hold(); ctx.tick(); const T = B.touches.find(x => x.finger === 1 && x.justBegan); if (T) hit = { dt: ctx.t - t0 - tTrue, gap: gap(H.frame) }; }
+      const ok = hit && Math.abs(hit.dt) <= .08 && Math.abs(hit.gap) <= .015; if (ok) good++; if (hit) { ds.push(hit.gap * 1000); ts.push(hit.dt * 1000); } if (v && !ok) console.log(rec.seed, 'size', rec.size.toFixed(3), hit ? `${(hit.dt * 1000).toFixed(0)} ms ${(hit.gap * 1000).toFixed(1)} mm` : 'never'); }
+    const line = `C1 hand size ${known ? 'learned' : 'not yet learned'}: ${good}/${n} touches start within 80 ms and 1.5 cm; time 10/50/90% ${[.1, .5, .9].map(p => q(ts, p)?.toFixed(0))} ms, distance ${[.1, .5, .9].map(p => q(ds, p)?.toFixed(1))} mm`; known ? say(n >= 20 && good / n >= .9, line) : console.log('note ' + line); }
+} else if (what === 'c2') {
+  const file = load(); for (const known of [true, false]) { let good = 0, n = 0; const by = {};
+    for (const rec of file.tries) { const { ctx, hold } = await scene(rec, file, known ? rec.size : 1), H = ctx.hands, inv = ctx.camera.matrixWorldInverse, c = new THREE.Vector3(...rec.ball).applyMatrix4(inv); let last = -1;
+      while (!H.done) { hold(); ctx.tick(); if (H.frame === last || H.frame < 0) continue; last = H.frame;
+        for (const h of H.truthAt[H.frame]) { const e = H.list.filter(x => x.present).sort((x, y) => x.palm.pos.distanceTo(h.palm.pos) - y.palm.pos.distanceTo(h.palm.pos))[0];
+          for (const f of [4, 8, 12, 16, 20]) { a.copy(h.joints[f]).applyMatrix4(inv); const z = -a.z + c.z, k = c.z / a.z; if (Math.hypot(a.x * k - c.x, a.y * k - c.y) > rec.r || Math.abs(z) < .01) continue;   // covers the ball in the picture, and is not level with its middle
+            n++; const w = by[rec.script] ??= [0, 0]; w[1]++; if (e && e.palm.pos.distanceTo(h.palm.pos) < .3) { a.copy(e.joints[f]).applyMatrix4(inv); if ((-a.z + c.z > 0) === (z > 0)) { good++; w[0]++; } } } } } }
+    const line = `C2 hand size ${known ? 'learned' : 'not yet learned'}: ${pct(good, n)} of ${n} fingertips over the ball sorted right   ` + Object.entries(by).map(([k, x]) => `${k} ${pct(...x)}`).join(' '); known ? say(n > 500 && good / n >= .95, line) : console.log('note ' + line); }
+} else if (what === 'c3') {
+  for (const s of ['poke', 'hold', 'stretch', 'throw', 'callback']) { const r = await run(s, { n: 100, noise: 1, v }); say(r.ok >= 90, `C3 ${s}: ${r.ok}/100 ${r.ok < 100 ? JSON.stringify(r.why) : ''}`); }
+  for (const s of ['typing', 'drinking']) { const r = await run(s, { n: 30, noise: 1, v }); say(r.ok === r.n, `C3 made-up ${s}, ${r.n} runs: ${r.n - r.ok} with a false trigger ${JSON.stringify(r.why)}`); }
+  const { clips } = await import('./real.mjs'); await clips(say, v);
+}

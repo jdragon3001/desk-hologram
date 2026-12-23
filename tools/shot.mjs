@@ -1,5 +1,5 @@
 // Drive the app headless. node tools/shot.mjs --url '/?clip=/media/x.mp4&t0=1&hands=poke' --frames 30,60,90 --out out/raw/name [--port 5145] [--w 1280 --h 720] [--every 1 --to 120] [--eval 'js']
-// Fixed-step mode only (t0=1). Writes PNGs and prints page errors. For live fps use --live 10 (seconds) and [--cam file.mjpeg].
+// --holos fire,koi shoots several holograms in one browser. Fixed-step mode only (t0=1). Writes PNGs and prints page errors. For live fps use --live 10 (seconds) and [--cam file.mjpeg].
 // It queues itself: one browser of this project at a time, and only when the shared Mac has GPU room (plans/tools/heavy).
 import { chromium } from 'playwright-core'; import { spawn, spawnSync } from 'node:child_process'; import fs from 'node:fs'; import { fileURLToPath } from 'node:url';
 const underHeavy = () => { for (let pid = process.ppid, i = 0; pid > 1 && i < 12; i++) { const r = spawnSync('ps', ['-o', 'ppid=,command=', '-p', String(pid)], { encoding: 'utf8' }).stdout.trim(), m = r.match(/^(\d+)\s+(.*)$/s); if (!m) return false; if (/tools\/heavy\b/.test(m[2]) && !/zsh -c|bash -c/.test(m[2])) return true; pid = +m[1]; } return false; };
@@ -13,7 +13,9 @@ try {
   b = await chromium.launch({ channel: 'chrome', headless: true, args }); const p = await b.newPage({ viewport: { width: +(a.w || 1280), height: +(a.h || 720) } });
   p.on('console', m => { if (['error', 'warning'].includes(m.type())) console.log(m.type() + ':', m.text().slice(0, 400)); }); p.on('pageerror', e => console.log('pageerror:', e.message));
   await new Promise(r => setTimeout(r, 400)); const u = new URL(a.url || '/', `http://localhost:${port}`); u.searchParams.set('shot', '1'); await p.goto(u.href);
-  await p.waitForFunction('window.__app?.booted', null, { timeout: 120000 });
+  const ready = () => p.waitForFunction('window.__app?.booted', null, { timeout: 120000 });
+  if (a.holos) { for (const h of a.holos.split(',')) { u.searchParams.set('holo', h); await p.goto(u.href); try { await ready(); } catch (e) { console.log(h, 'NO BOOT', e.message.slice(0, 200)); continue; } let at = 0; for (const f of (a.frames || '60').split(',').map(Number)) { await p.evaluate(n => __app.step(n), f - at); at = f; fs.writeFileSync(`${out}/${h}-${String(f).padStart(5, '0')}.png`, await p.screenshot()); } const e = await p.evaluate(() => __app.errors); if (e.length) console.log(h, 'ERRORS', e.join('\n')); } console.log('saved', out); await done(0); }
+  await ready();
   if (a.live) { await p.waitForTimeout(a.live * 1000); console.log(JSON.stringify(await p.evaluate(() => ({ fps: __app.perf.fps, ms: __app.perf.ms, room: __app.room?.state, hands: __app.hands?.list?.length })))); await p.screenshot({ path: `${out}/live.png` }); }
   else { const fr = a.frames ? a.frames.split(',').map(Number) : Array.from({ length: +(a.to || 60) / +(a.every || 1) }, (_, i) => (i + 1) * +(a.every || 1)); let at = 0;
     for (const f of fr) { await p.evaluate(n => __app.step(n), f - at); at = f; fs.writeFileSync(`${out}/${String(f).padStart(5, '0')}.png`, await p.screenshot()); } }
