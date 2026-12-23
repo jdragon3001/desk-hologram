@@ -2,7 +2,7 @@
 """One shared turn for all short browser tests of this project.   tools/q node tools/room/view.mjs ...
 Puts the command in a list. One ticket in plans/tools/heavy then works through the whole list, one command at a time, so ten
 waiting tests cost one wait. Prints the command's output and returns its exit code. Not for frame-rate tests (heavy --kind bench)."""
-import fcntl, json, os, subprocess, sys, time, uuid
+import fcntl, json, os, re, subprocess, sys, time, uuid
 ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__))); D = os.path.join(ROOT, "logs", "q"); os.makedirs(D, exist_ok=True)
 HEAVY = os.path.join(ROOT, "..", "..", "plans", "tools", "heavy"); ONE = 170  # seconds for one command; Q_SEC=900 puts a long one in the slow lane
 SEC = int(os.environ.get("Q_SEC", ONE)); KIND = "quick" if SEC <= 175 else "gpu"
@@ -20,6 +20,7 @@ def jobs():
         except (OSError, ValueError): c = ""
         return next((i for i, w in enumerate(first) if w in c), len(first)), f
     return sorted((f for f in os.listdir(D) if f.endswith(".job")), key=rank)
+def script(j): return next((os.path.basename(c) for c in j["cmd"] if re.search(r"\.(mjs|js|py|sh)$", c)), j["cmd"][0])
 def drain():
     t0 = time.time(); idle = time.time()
     while time.time() - t0 < ALL:
@@ -27,7 +28,16 @@ def drain():
         if not js:
             if time.time() - idle > 6: return
             time.sleep(.5); continue
-        f = os.path.join(D, js[0]); j = json.load(open(f)); os.remove(f)
+        # two workers may share the quick list: claim by renaming, and never run the same script twice at once (fixed ports); shot.mjs finds its own port
+        busy = [open(os.path.join(D, r)).read() for r in os.listdir(D) if r.startswith("run-") and alive(int(r[4:]))]; f = None
+        for n in js:
+            try: j = json.load(open(os.path.join(D, n)))
+            except (OSError, ValueError): continue
+            if script(j) in busy and "shot.mjs" not in script(j): continue
+            try: os.rename(os.path.join(D, n), os.path.join(D, n + ".mine")); f = os.path.join(D, n); break
+            except OSError: continue
+        if not f: idle = time.time(); time.sleep(1); continue
+        os.remove(f + ".mine"); mark = os.path.join(D, "run-%d" % os.getpid()); open(mark, "w").write(script(j))
         if alive(j["pid"]):
             with open(f[:-4] + ".out", "wb") as o:
                 p = subprocess.Popen(j["cmd"], cwd=j["cwd"], stdin=subprocess.DEVNULL, stdout=o, stderr=o, env={**os.environ, "SHOT_QUEUED": "1"}, start_new_session=True)
@@ -35,14 +45,15 @@ def drain():
                 except subprocess.TimeoutExpired: os.killpg(p.pid, 15); time.sleep(1); rc = 124; o.write(b"\nstopped: took too long\n")
             with open(f[:-4] + ".tmp", "w") as r: r.write(str(rc))
             os.replace(f[:-4] + ".tmp", f[:-4] + ".rc")
-        idle = time.time()
+        os.remove(mark); idle = time.time()
 if sys.argv[1:2] == ["--drain"]: drain(); sys.exit()
 me = os.path.join(D, "%d-%s" % (time.time() * 1000, uuid.uuid4().hex[:5]))
 with open(me + ".tmp", "w") as f: json.dump({"cmd": sys.argv[1:], "cwd": os.getcwd(), "pid": os.getpid(), "sec": SEC}, f)
 os.replace(me + ".tmp", me + ".job")
-lock = open(os.path.join(D, "lock"), "w")
+locks = [open(os.path.join(D, n), "w") for n in (("lock", "lock2") if KIND == "quick" else ("lock",))]; turn = 0  # two fast-lane tickets are allowed, one slow one
 try:
     while not os.path.exists(me + ".rc"):
+        lock = locks[turn % len(locks)]; turn += 1
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             try: subprocess.run([HEAVY, "--kind", KIND, "--mem", "2", "--max-min", "6" if KIND == "quick" else "30", "--project", "desk-hologram", "--", sys.executable, os.path.realpath(__file__), "--drain", KIND], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
