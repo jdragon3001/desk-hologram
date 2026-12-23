@@ -41,6 +41,8 @@ Leading: **hybrid** (video/solve.py): Depth Anything 3 Large for the first guess
 | VGGT-1B alone | 2.0 | 5.7 | 13.5 | 0.32 % |
 | COLMAP global mapper | not run yet | | | |
 
+Two Blender rooms, ours only, first finished solve: drift p95 **0.50 px** (m1-arc-daylight) and **0.67 px** (m2-push-evening).
+
 Read it with care:
 - One room, six test points. The two networks solve 20 frames of the clip and the frames between are interpolated, so part of their drift comes from that and not from the network. Ours solves all 75.
 - Our row is from the solver before the lens-bend change. It must be run again.
@@ -48,12 +50,13 @@ Read it with care:
 **Real clips against the phone's own ARKit path** (Objectron). Path error is in % of the path length; size 1.0 = right metres.
 | clip | method | path error | turn error | size | focal error |
 |---|---|---|---|---|---|
-| cups-black-glossy-counter, 0.71 m | Depth Anything 3 alone | 0.63 % | 0.61 deg | 2.6 | -2.8 % |
+| cups-black-glossy-counter, 0.71 m | **ours (hybrid)** | **0.50 %** | **0.42 deg** | **1.17** | **-1.3 %** |
+| | Depth Anything 3 alone | 0.63 % | 0.61 deg | 2.6 | -2.8 % |
 | | VGGT-1B alone | 1.18 % | 1.56 deg | 2.5 | -8.0 % |
 | laptop-store-room-clutter, 0.33 m | Depth Anything 3 alone | 0.88 % | 0.31 deg | 1.3 | -0.2 % |
 | | VGGT-1B alone | 1.12 % | 0.30 deg | 1.0 | -20.9 % |
 
-Ours and COLMAP are not measured on real clips yet, so nothing here says that ours wins on real footage. The networks alone have no real size of their own; ours takes it from a separate metric model.
+Ours is ahead on the one real clip it has finished (whole clip, 5.8 s, uncut); one clip is not proof. COLMAP has not run. The networks alone have no real size of their own; ours takes it from a separate metric model.
 
 **Ours, other numbers from the same ray-cast clip**
 | | value |

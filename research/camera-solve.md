@@ -32,6 +32,11 @@ Everything runs on this Mac (M2 Max). Results are filled in only from runs; noth
 
 First finished solve of each, 90 frames, six points.
 
+### Real phone clips against ARKit (Objectron)
+| clip | verdict | path error | turn error | gravity off | focal | size | reprojection |
+|---|---|---|---|---|---|---|---|
+| cups-black-glossy-counter (whole, 5.8 s) | ok | 0.50 % of 0.71 m | 0.42 deg | 0.76 deg | -1.3 % | 17 % too big | 0.60 px |
+
 ### Anchor from the solved points near the spot (video/test/anchor.py; in the app: src/video/anchor.js)
 Instead of the global desk plane, a small plane through the nearby solved points, weighted, pulled to the desk plane where points are few. p95 / worst, six published points:
 | | m1 | m2 | ray-cast walk (older solve) |

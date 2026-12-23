@@ -44,6 +44,15 @@ def free():
 
 
 HELD = {}
+def careful(net, c):
+    """One call. macOS cancels graphics work that makes the screen hang; then the wanted frames go in two halves, each with the same leading views."""
+    k = c.pop('skip', 0); n = len(c['rgb'])
+    try: r = run(net, **c); r['depth'] = r['depth'][k:]; return r
+    except RuntimeError as e:
+        if 'command buffer' not in str(e) or c.get('w2c') is None or n - k < 2: raise
+    free(); m = k + (n - k + 1) // 2; print(f'graphics work was cancelled by the system: {n - k} frames again in two halves', file=sys.stderr, flush=True)
+    a, b = (careful(net, dict(c, rgb=[c['rgb'][i] for i in ids], w2c=c['w2c'][ids], skip=k)) for ids in (list(range(m)), list(range(k)) + list(range(m, n))))
+    return dict(a, depth=np.concatenate([a['depth'], b['depth']]))
 def many(work, defer=None, on=lambda p: None):
     """work: {name: (model, [calls])}. A call is run()'s arguments, plus skip = leading views whose depth is not wanted back.
     With defer (a folder) nothing is computed here: finished answers are read from it, or the questions are left there and the program ends with code 75."""
@@ -56,7 +65,7 @@ def many(work, defer=None, on=lambda p: None):
     for n, (model, calls) in work.items():
         if model not in HELD: HELD.clear(); free(); HELD[model] = load(model)
         out[n] = []
-        for c in calls: c = dict(c); k = c.pop('skip', 0); r = run(HELD[model], **c); r['depth'] = r['depth'][k:]; out[n].append(r); done += 1; on(done / total)
+        for c in calls: out[n].append(careful(HELD[model], dict(c))); done += 1; on(done / total)
     return out
 
 
