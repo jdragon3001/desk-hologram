@@ -26,8 +26,8 @@ export function createHost(ctx) {
   /** put a body somewhere: 'desk' (over the table), 'air' (in front of you), 'palm' (comes to your open hand) */
   host.place = (b, mode) => { b.place = mode; b.free = 0; if (mode === 'air') { b.home = V().set(0, -.02, -.55).applyMatrix4(ctx.camera.matrixWorld); } else b.home = null; if (mode === 'palm') { const h = ctx.hands?.list?.find(h => h.present && !h.mouse); if (h) b.calling = { hand: h, t: 6 }; } };
   /** bring it home, whatever it is made of: heavy things are lifted back over the desk, floating ones drift */
-  const off = p => { _h.copy(p).project(ctx.camera); return _h.z > 1 || Math.abs(_h.x) > .95 || Math.abs(_h.y) > .95; };
-  host.offPicture = off; host.recall = b => { if (b.home && off(b.home)) b.home = null; b.free = 0; b.vel.set(0, 0, 0); b.angVel.set(0, 0, 0); b.calling = null; b.away = 0; if (b.bodyKind === 'float') return; b.kindState?.dispose?.(); b.kindState = null; host.home(b, b.pos); b.quat.identity(); b.appear = .25; };
+  const off = (p, r = 0) => { const c = ctx.camera; _h.copy(p).applyMatrix4(c.matrixWorldInverse); const z = -_h.z, ty = Math.tan(c.fov * Math.PI / 360); return z < .05 || Math.abs(_h.x) + r * .8 > z * ty * c.aspect || Math.abs(_h.y) + r * .8 > z * ty; }; // cut off by the picture's edge
+  host.offPicture = off; host.recall = b => { if (b.home && off(b.home, b.radius)) b.home = null; b.free = 0; b.vel.set(0, 0, 0); b.angVel.set(0, 0, 0); b.calling = null; b.away = 0; if (b.bodyKind === 'float') return; b.kindState?.dispose?.(); b.kindState = null; host.home(b, b.pos); b.quat.identity(); b.appear = .25; };
   host.add = async (id, opt = {}) => {
     const def = await get(id);
     const b = { id: nid++, type: id, def, seed: Math.random() * 100, pos: V(), quat: Q(), vel: V(), angVel: V(), scale: opt.scale ?? 1, baseRadius: def.radius ?? .1, hover: opt.hover ?? def.hover ?? .16,
