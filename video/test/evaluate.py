@@ -10,6 +10,15 @@ def load(truth):
     from scipy.spatial.transform import Rotation as Ro
     R = Ro.from_quat([p['quat'] for p in T['path']]).as_matrix(); C = np.array([p['pos'] for p in T['path']]); Rw = np.diag([1., -1, -1]) @ R.transpose(0, 2, 1); c = T['camera']
     return dict(w=c['w'], h=c['h'], f=c['fy'], fps=T['fps'], w2c=np.concatenate([Rw, -np.einsum('nij,nj->ni', Rw, C)[:, :, None]], 2), points=[p['world'] for p in T['points']], px=[p['px'] for p in T['points']], visible=[p['visible'] for p in T['points']])
+def seen(uv, T, S, f0, s):
+    """where a point of a bent-lens room (truth lens_k1) really is in OUR picture, which the solver straightened with its own bend"""
+    kt = T.get('lens_k1', 0.); ke = S['quality'].get('lens_k1', 0.)
+    if not kt and not ke: return uv
+    c = np.array([S['w'] / 2, S['h'] / 2]); x = (uv - c) / (f0 * s); d = x * (1 + kt * (x ** 2).sum(-1, keepdims=True)); F = f = S['frames'][0]['fx']; b = max(c[0] ** 2, c[1] ** 2)     # bent as filmed; then the solver's focal length before it zoomed out for the edges
+    for _ in range(30): f = F / max(1., 1 + ke * b / f ** 2)
+    d = d * f0 * s / f; u = d.copy()
+    for _ in range(30): u = d / (1 + ke * (u ** 2).sum(-1, keepdims=True))
+    return u * F + c
 def evaluate(job, truth):
     S = json.load(open(job + '/solve.json')); T = load(truth); q = S['quality']
     if q['verdict'] == 'fail': return dict(verdict='fail', reason=q['reason'])
@@ -19,7 +28,7 @@ def evaluate(job, truth):
     def ours(X): p = Rw @ X + tw; return p[:, :2] / p[:, 2:] * f[:, None] + c
     lock, place, desk, n = [], [], [], 0; dep = job + '/depth.bin'; D = np.memmap(dep, '<u2', 'r').reshape(-1, S['depth']['h'], S['depth']['w']) if os.path.exists(dep) else None
     for pn, P in enumerate(np.array(T['points'], float)):
-        p = E[:F, :, :3] @ P + E[:F, :, 3]; uv = (p[:, :2] / p[:, 2:] * f0 + [T['w'] / 2, T['h'] / 2]) * s; vis = (p[:, 2] > .05) & (uv > 0).all(1) & (uv < [S['w'], S['h']]).all(1)
+        p = E[:F, :, :3] @ P + E[:F, :, 3]; uv = (p[:, :2] / p[:, 2:] * f0 + [T['w'] / 2, T['h'] / 2]) * s; uv = seen(uv, T, S, f0, s); vis = (p[:, 2] > .05) & (uv > 0).all(1) & (uv < [S['w'], S['h']]).all(1)
         if 'px' in T: uv = np.array(T['px'][pn], float)[:F] * s; vis = np.array(T['visible'][pn], bool)[:F]
         if vis.sum() < 5: continue
         i = int(np.flatnonzero(vis)[0]); z = p[i, 2]

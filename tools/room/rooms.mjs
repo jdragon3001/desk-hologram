@@ -1,7 +1,7 @@
 // The learned room against rendered rooms with exact depth. tools/q node tools/room/rooms.mjs [name ...]   -> out/raw/room/rooms/<name>.png + one line each
 import { open, root } from './lib.mjs'; import fs from 'node:fs'; import path from 'node:path';
 const base = path.join(root, 'media/truth/rooms'), out = path.join(root, 'out/raw/room/rooms'); fs.mkdirSync(out, { recursive: true });
-const names = process.argv.length > 2 ? process.argv.slice(2) : fs.readdirSync(base).filter(n => fs.existsSync(`${base}/${n}/truth.json`) && fs.existsSync(`${base}/${n}/clip.mp4`)); let o, bad = 0;
+const names = process.argv.length > 2 ? process.argv.slice(2) : fs.readdirSync(base).filter(n => fs.existsSync(`${base}/${n}/truth.json`) && fs.existsSync(`${base}/${n}/clip.mp4`)).sort().reverse(); let o, bad = 0;
 for (const name of names) { const D = `/media/truth/rooms/${name}`;
   if (!o) { o = await open(`test/room.html?clip=${D}/clip.mp4&t0=1`, { port: 5142 }); await o.page.waitForFunction('window.__app?.booted', null, { timeout: 90000 }); }
   else await o.page.evaluate(async c => { const a = __app; await a.source.openClip(c, { play: false }); a.t = 0; a.errors.length = 0; a.room.relearn(); }, D + '/clip.mp4');

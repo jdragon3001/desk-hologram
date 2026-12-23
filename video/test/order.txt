@@ -1,0 +1,12 @@
+blender-m1-arc-daylight ../media/truth/move/m1-arc-daylight/clip.mp4 20
+blender-m2-push-evening ../media/truth/move/m2-push-evening/clip.mp4 20
+cups-black-glossy-counter ../media/clips/phone/cups-black-glossy-counter.mp4 20
+laptop-flower-cloth ../media/clips/phone/laptop-flower-cloth.mp4 6
+laptop-store-room-clutter ../media/clips/phone/laptop-store-room-clutter.mp4 6
+overhead-desk-moving-hands ../media/clips/phone/overhead-desk-moving-hands.mp4 6
+raycast-walk ../media/truth/solver/walk/clip.mp4 20
+raycast-bent ../media/truth/solver/bent/clip.mp4 20
+office-chair-by-table ../media/clips/phone/office-chair-by-table.mp4 6
+meeting-table-slide ../media/clips/phone/meeting-table-slide.mp4 6
+room-sofa-lamp-slide ../media/clips/phone/room-sofa-lamp-slide.mp4 6
+first-person-hands-pinch-room ../media/clips/phone/first-person-hands-pinch-room.mp4 6

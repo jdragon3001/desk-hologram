@@ -44,8 +44,9 @@ export default function (route, { root }) {
         j.seconds = (Date.now() - j.started) / 1000;
         if (q && q.verdict !== 'fail') Object.assign(j, { state: 'done', progress: 1, quality: q, message: q.reason || 'Ready' });
         else Object.assign(j, { state: 'failed', quality: q, reason: q?.reason || 'Something went wrong while solving this clip.', detail: q ? undefined : errTail.slice(-600), code });
-        if (j.state === 'failed') j.message = j.reason;
-        done();
+        if (j.state === 'failed') { j.message = j.reason; return done(); }
+        // the solved points, for the height of the desk at one spot; without them the app uses the plane as a whole
+        const e = child(path.join(root, 'video/.venv/bin/python'), [path.join(root, 'video/points.py'), dir], { stdio: 'ignore' }); e.on('error', done); e.on('close', done);
       });
     });
     if (j.state === 'running') Object.assign(j, { state: 'failed', reason: 'The solver could not be started.', message: 'The solver could not be started.', detail: errTail.slice(-600) });

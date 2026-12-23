@@ -10,6 +10,9 @@ from scipy.spatial.transform import Rotation, Slerp
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ba, tracks
 T0 = time.time(); LOG = {}
+LIM = os.environ.get('SOLVE_THREADS')               # a thread limit for shared machines; OpenCV here knows only 'all' or 1
+if LIM: cv2.setNumThreads(1); os.environ['OPENCV_FFMPEG_CAPTURE_OPTIONS'] = f'threads;{LIM}'
+TH = ['-threads', LIM] if LIM else []
 
 
 class Fail(Exception): pass
@@ -22,7 +25,12 @@ def memo(name, f):
     if not DEFER: return f()
     import pickle; p = f'{DEFER}/memo_{name}.pkl'
     if os.path.exists(p): return pickle.load(open(p, 'rb'))
-    v = f(); pickle.dump(v, open(p + '.tmp', 'wb'), 4); os.replace(p + '.tmp', p); return v
+    v = f(); pickle.dump(v, open(p + '.tmp', 'wb'), 4); os.replace(p + '.tmp', p)
+    if time.time() - T0 > 60: note('saved', name, 'and handing over to the next part'); sys.exit(75)
+    return v
+STEP = [0]
+def part(f, *a, **k):      # one adjustment round, saved under its number: the same input gives the same rounds in the same order
+    STEP[0] += 1; return memo(f'round{STEP[0]}', lambda: f(*a, **k))
 def tool(n): return next((d + n for d in ('/opt/homebrew/bin/', '/usr/local/bin/', '/usr/bin/') if os.path.exists(d + n)), n)
 
 
@@ -37,7 +45,7 @@ def ingest(src, out, max_s):
     fps = next((k for k in (24, 25, 30, 24000 / 1001, 30000 / 1001) if abs(fps - k) < .012), round(fps, 3))
     vf = f"fps={fps:.6f},scale='if(gte(iw,ih),min(1920,iw),-2)':'if(gte(iw,ih),-2,min(1920,ih))':flags=lanczos,scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1,format=yuv420p"
     if s.get('color_transfer') in ('arib-std-b67', 'smpte2084'): note('HDR clip: shown through the simple bt709 conversion')
-    p = subprocess.run([tool('ffmpeg'), '-y', '-v', 'error', '-i', src, '-t', str(max_s), '-map', '0:v:0', '-an', '-vf', vf, '-fps_mode', 'cfr', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '14', '-g', '12', '-bf', '0', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-movflags', '+faststart', out], capture_output=True, text=True)
+    p = subprocess.run([tool('ffmpeg'), '-y', '-v', 'error', *TH, '-i', src, '-t', str(max_s), '-map', '0:v:0', '-an', '-vf', vf, '-fps_mode', 'cfr', *TH, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '14', '-g', '12', '-bf', '0', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-movflags', '+faststart', out], capture_output=True, text=True)
     if p.returncode: raise Fail('This video could not be opened. It may be damaged. Export it again as an mp4 or mov.')
     n = len(decode(out))
     if n < max(12, fps * .8): raise Fail(f'This clip is only {n / fps:.1f} seconds long. It needs at least one second, and 5 to 15 is best.')
@@ -101,17 +109,16 @@ def cameras(gray, small, fi, ti, xy, ks, o, W, H):
     # observations on key frames, with learned depth
     kf = np.full(F, -1); kf[ks] = np.arange(len(ks)); on = kf[fi] >= 0; ci, tk_id, uv = kf[fi[on]], ti[on], xy[on]
     # far links: SIFT between key frames that no track joins
-    feats = [tracks.sift(cv2.resize(gray[k], None, fx=min(1, 1280 / max(W, H)), fy=min(1, 1280 / max(W, H)), interpolation=cv2.INTER_AREA)) for k in ks]; fs = max(W, H) / min(max(W, H), 1280)
+    feats = memo('sift', lambda: [tracks.sift(cv2.resize(gray[k], None, fx=min(1, 1280 / max(W, H)), fy=min(1, 1280 / max(W, H)), interpolation=cv2.INTER_AREA)) for k in ks]); fs = max(W, H) / min(max(W, H), 1280)
     seen = [set(tk_id[ci == k]) for k in range(len(ks))]; parent = {}
     def find(a):
         while parent.setdefault(a, a) != a: parent[a] = parent[parent[a]]; a = parent[a]
         return a
     links = 0
-    for a in range(len(ks)):
-        for b in range(a + 1, len(ks)):
-            if b > a + 1 and len(seen[a] & seen[b]) > 150: continue
-            m = tracks.match(feats[a], feats[b]); links += len(m) > 0 and b > a + 1
-            for i, j in m: parent[find((a, int(i)))] = find((b, int(j)))
+    pairs = memo('links', lambda: [(a, b, tracks.match(feats[a], feats[b])) for a in range(len(ks)) for b in range(a + 1, len(ks)) if b == a + 1 or len(seen[a] & seen[b]) <= 150])
+    for a, b, m in pairs:
+        links += len(m) > 0 and b > a + 1
+        for i, j in m: parent[find((a, int(i)))] = find((b, int(j)))
     groups = {}
     for n in list(parent): groups.setdefault(find(n), []).append(n)
     base = ti.max() + 1; ex = []
@@ -130,20 +137,20 @@ def cameras(gray, small, fi, ti, xy, ks, o, W, H):
     free = False                 # the focal length may leave the learned value only when the movement can tell it: real parallax or a wide turn
     for sig, it in ((12 * s, 12), (4 * s, 12), (1.5 * s, 15), (1. * s, 15)):
         par = parallax(Rk, tk, X, ci, pi); turn = float(np.degrees(np.arccos(np.clip((Rk[:, 2] @ Rk[:, 2].T).min(), -1, 1)))); free = sig < 12 * s and (par > 3 or turn > 20)
-        Rk, tk, f, k1, X, e = ba.solve(Rk, tk, f, k1, c, X, ci, pi, uv, dep, w_dep, iters=it, sigma=sig, f0=fL, w_f=12., free_f=free); inl = e < 4 * sig
+        Rk, tk, f, k1, X, e = part(ba.solve, Rk, tk, f, k1, c, X, ci, pi, uv, dep, w_dep, iters=it, sigma=sig, f0=fL, w_f=12., free_f=free); inl = e < 4 * sig
         note(f'ba sigma {sig:.1f}: inliers {inl.mean():.2f}, median {np.median(e[inl]):.2f} px, focal {f:.0f}{"" if free else " (held)"}, parallax {par:.1f}, turn {turn:.0f}')
         z = np.einsum('ij,ij->i', Rk[ci, 2], X[pi]) + tk[ci, 2]; keep = inl & (z > .02); n = np.bincount(pi[keep], minlength=len(X)); keep &= n[pi] > 1; ci, uv, dep, tk_id, pi = ci[keep], uv[keep], dep[keep], tk_id[keep], pi[keep]
         u, pi = np.unique(pi, return_inverse=True); X = X[u]
         if len(u) < 50: raise Fail('The camera path could not be worked out. Most of the picture is moving, blurred or without detail. Film slowly, with still things in view.')
     # a bent wide lens: accepted only when it explains the picture clearly better and moves the corners by more than 3 px
     if free:
-        sig = 2 * s; A = (Rk, tk, f, 0., c, X, ci, pi, uv, dep, w_dep); o0 = ba.solve(*A, iters=8, sigma=sig, f0=fL, w_f=12.); o1 = ba.solve(*A, iters=25, sigma=sig, f0=fL, w_f=6., free_k=True)
+        sig = 2 * s; A = (Rk, tk, f, 0., c, X, ci, pi, uv, dep, w_dep); o0 = part(ba.solve, *A, iters=8, sigma=sig, f0=fL, w_f=12.); o1 = part(ba.solve, *A, iters=25, sigma=sig, f0=fL, w_f=6., free_k=True)
         m0, m1 = np.mean(np.log1p((o0[5] / sig) ** 2)), np.mean(np.log1p((o1[5] / sig) ** 2)); rc2 = (c @ c) / o1[2] ** 2; bend = o1[2] * np.sqrt(rc2) * o1[3] * rc2; note(f'lens bend {bend:.1f} px at the corners, fit {m0:.4f} -> {m1:.4f}')
         if abs(bend) > 3 * s and m1 < .94 * m0: Rk, tk, f, k1, X, e = o1
     names = np.zeros(len(u), int); names[pi] = tk_id
     # every frame: start between the key frames, line up with the fixed points, then refine all together
     Ra, ta = interp(ks, Rk, tk, F); lut = np.full(max(ti.max(), names.max()) + 1, -1); lut[names] = np.arange(len(names)); p = lut[ti]; q = p >= 0; aci, api, auv = fi[q], p[q], xy[q]
-    for sig in (12 * s, 3 * s, 1 * s): Ra, ta, ea = ba.resect(Ra, ta, f, k1, c, X, aci, api, auv, sig)
+    for sig in (12 * s, 3 * s, 1 * s): Ra, ta, ea = part(ba.resect, Ra, ta, f, k1, c, X, aci, api, auv, sig)
     note(f'all frames lined up: median {np.median(ea):.2f} px')
     adep = np.zeros(len(aci)); isk = kf[aci] >= 0
     for k, kk in enumerate(ks): q = aci == kk; adep[q] = sample(Dk[k], auv[q, 0] * sx - .5, auv[q, 1] * sy - .5)
@@ -155,7 +162,7 @@ def cameras(gray, small, fi, ti, xy, ks, o, W, H):
     else: pick = np.arange(len(X))
     lut = np.full(len(X), -1); lut[pick] = np.arange(len(pick)); api = lut[api]; q = api >= 0; aci, api, auv, adep = aci[q], api[q], auv[q], adep[q]; X = X[pick]
     for sig, it in ((1.5 * s, 6), (.7 * s, 10)):
-        Ra, ta, f, k1, X, e = ba.solve(Ra, ta, f, k1, c, X, aci, api, auv, adep, w_dep, iters=it, sigma=sig, f0=fL, w_f=12., smooth=250., free_f=free); inl = e < 4 * sig; note(f'full ba sigma {sig:.1f}: inliers {inl.mean():.2f}, median {np.median(e[inl]):.2f} px, focal {f:.0f}')
+        Ra, ta, f, k1, X, e = part(ba.solve, Ra, ta, f, k1, c, X, aci, api, auv, adep, w_dep, iters=it, sigma=sig, f0=fL, w_f=12., smooth=250., free_f=free); inl = e < 4 * sig; note(f'full ba sigma {sig:.1f}: inliers {inl.mean():.2f}, median {np.median(e[inl]):.2f} px, focal {f:.0f}')
         n = np.bincount(api[inl], minlength=len(X)); inl &= n[api] > 2; aci, api, auv, adep, e = aci[inl], api[inl], auv[inl], adep[inl], e[inl]; u, api = np.unique(api, return_inverse=True); X = X[u]
     return dict(k1=k1, R=Ra, t=ta, f=f, X=X, ci=aci, pi=api, uv=auv, e=e, ks=ks, parallax=parallax(Ra, ta, X, aci, api), fL=fL, c=c, W=W, H=H)
 
@@ -164,10 +171,11 @@ def straighten(S, col, fps, out):
     """rewrite the clip as a straight lens would have seen it, and move the tracks with it"""
     W, H, f, k, c = S['W'], S['H'], S['f'], S['k1'], S['c']; b = np.array([[0, 0], [W / 2, 0], [0, H / 2]]) - c; g = max(1., float((1 + k * (b ** 2).sum(1) / f ** 2).max())); fo = f * g
     y, x = np.mgrid[0:H, 0:W].astype(np.float32) + .5; x = (x - c[0]) / fo; y = (y - c[1]) / fo; q = 1 + k * (x * x + y * y); mx, my = (x * q * f + c[0] - .5).astype(np.float32), (y * q * f + c[1] - .5).astype(np.float32)
-    p = subprocess.Popen([tool('ffmpeg'), '-y', '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-s', f'{W}x{H}', '-r', f'{fps:.6f}', '-i', '-', '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '14', '-g', '12', '-bf', '0', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-movflags', '+faststart', out], stdin=subprocess.PIPE)
+    p = subprocess.Popen([tool('ffmpeg'), '-y', '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-s', f'{W}x{H}', '-r', f'{fps:.6f}', '-i', '-', '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p', *TH, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '14', '-g', '12', '-bf', '0', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-movflags', '+faststart', out + '.part.mp4'], stdin=subprocess.PIPE)
     for i in range(len(col)): col[i] = cv2.remap(col[i], mx, my, cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE); p.stdin.write(col[i].tobytes())
     p.stdin.close()
     if p.wait(): raise RuntimeError('the straightened clip could not be written')
+    os.replace(out + '.part.mp4', out)
     d = (S['uv'] - c) / f; u = d.copy()
     for _ in range(20): u = d / (1 + k * (u ** 2).sum(1, keepdims=True))
     S.update(uv=u * fo + c, f=fo, k1=0.)
@@ -255,10 +263,13 @@ def look(col, S, small):
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument('clip'); ap.add_argument('out'); ap.add_argument('--max-s', type=float, default=20); ap.add_argument('--defer', action='store_true'); a = ap.parse_args(); os.makedirs(a.out, exist_ok=True)
     global DEFER; DEFER = a.out if a.defer else None
-    out = lambda n: os.path.join(a.out, n); say('read', .01, 'Reading the clip'); fps, dur = memo('clip', lambda: ingest(a.clip, out('frames.mp4'), a.max_s)); col = decode(out('frames.mp4')); F = len(col); H, W = col[0].shape[:2]; note(f'{W}x{H} {fps:.3f} fps, {F} frames of {dur:.1f} s')
+    out = lambda n: os.path.join(a.out, n); say('read', .01, 'Reading the clip'); fps, dur = memo('clip', lambda: ingest(a.clip, out('frames.mp4'), a.max_s)); have = lambda n: DEFER and os.path.exists(f'{DEFER}/{n}.pkl')
+    # between the links and the finished cameras no picture is needed: a part that only adjusts does not read the film again
+    blind = have('memo_shape') and have('memo_keys') and have('memo_sift') and have('net_keys') and have('net_metric') and not have('memo_cams')
+    col = None if blind else decode(out('frames.mp4')); F, H, W = memo('shape', lambda: (len(col), *col[0].shape[:2])); note(f'{W}x{H} {fps:.3f} fps, {F} frames of {dur:.1f} s')
     q = dict(verdict='ok', reason='', clip_s=round(F / fps, 2)); base = dict(fps=fps, w=W, h=H, start=0)
     try:
-        gray = [cv2.cvtColor(f, cv2.COLOR_BGR2GRAY) for f in col]; lum = float(np.mean([g.mean() for g in gray[::10]])); note('mean brightness', round(lum, 1))
+        gray = [np.broadcast_to(np.uint8(99), (H, W))] * F if blind else [cv2.cvtColor(f, cv2.COLOR_BGR2GRAY) for f in col]; lum = float(np.mean([g.mean() for g in gray[::10]])); note('mean brightness', round(lum, 1))
         if lum < 6: raise Fail('This clip is almost black. Turn a lamp on and film again.')
         say('track', .05, 'Following points through the clip'); fi, ti, xy, alive, motion, cuts = memo('tracks', lambda: tracks.track(gray, lambda p: say('track', .05 + .2 * p, 'Following points through the clip'))); note(f'{ti.max() + 1} tracks, survival median {np.median(alive):.2f} min {alive.min():.2f}, motion {np.median(motion):.1f} px; cuts {cuts}')
         xy += .5                                                     # pixel centres sit at .5 from here on
@@ -266,14 +277,16 @@ def main():
         bad = np.convolve((alive < .3).astype(int), np.ones(max(3, int(fps / 5)), int), 'valid')
         if bad.max(initial=0) >= max(3, int(fps / 5)): raise Fail(f'The picture is too blurred or moves too fast near {int(bad.argmax()) / fps:.1f} seconds to follow. Move the phone more slowly.')
         import learned
-        sw, sh = learned.size14(W, H); small = [cv2.resize(f, (sw, sh), interpolation=cv2.INTER_AREA)[..., ::-1].copy() for f in col]; say('camera', .27, 'Working out where the camera was')
-        ks = choose_keys(fi, ti, xy, F, W, 20); note('key frames', len(ks), ks.tolist()); mi = np.unique(np.linspace(0, F - 1, 6).round().astype(int)); got = learned.many({'keys': ('multi', [dict(rgb=[small[k] for k in ks])]), 'metric': ('metric', [dict(rgb=[small[i]]) for i in mi])}, DEFER)
+        sw, sh = learned.size14(W, H); shrink = lambda: [cv2.resize(f, (sw, sh), interpolation=cv2.INTER_AREA)[..., ::-1].copy() for f in col]; small = [np.zeros((sh, sw, 3), np.uint8)] * F if blind else shrink(); say('camera', .27, 'Working out where the camera was')
+        ks = memo('keys', lambda: choose_keys(fi, ti, xy, F, W, 20)); note('key frames', len(ks), ks.tolist()); mi = np.unique(np.linspace(0, F - 1, 6).round().astype(int)); got = learned.many({'keys': ('multi', [dict(rgb=[small[k] for k in ks])]), 'metric': ('metric', [dict(rgb=[small[i]]) for i in mi])}, DEFER)
         def cams():
             S = cameras(gray, small, fi, ti, xy, ks, got['keys'][0], W, H)
-            if S['k1']: S['lens'] = round(S['k1'], 4); note('straightening the picture'); straighten(S, col, fps, out('frames.mp4'))
+            if S['k1']: S['lens'] = round(S['k1'], 4); note('straightening the picture'); straighten(S, col or decode(out('frames.mp4')), fps, out('frames.mp4'))
             return S
         S = memo('cams', cams); del gray; say('depth', .55, 'Measuring the room')
-        if S.get('lens'): q['lens_k1'] = S['lens']; small = [cv2.resize(f, (sw, sh), interpolation=cv2.INTER_AREA)[..., ::-1].copy() for f in col]
+        if blind: col = decode(out('frames.mp4'))
+        if S.get('lens'): q['lens_k1'] = S['lens']
+        if S.get('lens') or blind: small = shrink()
         s1080 = 1920 / max(W, H); per = np.bincount(S['ci'], minlength=F); rep = float(np.median(S['e']) * s1080); worst = int(per.argmin()); raw = np.bincount(fi, minlength=F); share = float(np.median(per / np.maximum(raw, 1))); q.update(reproj_px=round(rep, 3), parallax_deg=round(S['parallax'], 2), points=len(S['X']), points_per_frame=int(np.median(per)), fewest_points=int(per.min()), focal_px=round(S['f'], 1), learned_focal_px=round(S['fL'], 1))
         if rep * min(1., 2 / s1080) > 1.5: raise Fail('The room in this clip does not hold together as one still place. Too much of it moves, or the video was heavily stabilised or edited. Try the original clip from the phone.')
         if per.min() < 12: raise Fail(f'The camera loses the room near {worst / fps:.1f} seconds, where nearly everything is blurred, blank or covered. Trim that part off or film more slowly.')

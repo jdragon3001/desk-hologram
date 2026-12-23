@@ -1,6 +1,7 @@
 // Phone video: a solved clip (video/solve.py) stands in for the live room. Same engine, moving camera.
 import * as THREE from 'three';
 import { Pass, HandPass, rt, depthTexture } from '../room/passes.js';
+import { localDesk, onDesk as deskAt } from './anchor.js';
 const V = a => new THREE.Vector3(...a);
 export async function upload(ctx, file, onProgress = () => {}) {
   const r = await fetch('/api/video/upload?name=' + encodeURIComponent(file.name || 'clip.mp4'), { method: 'POST', body: file }).then(r => r.json());
@@ -21,6 +22,7 @@ export function createVideoRoom(ctx, base, S) {
     desk: S.desk ? { found: true, y: S.desk.y, center: V(S.desk.center), polygon: (S.desk.polygon ?? []).map(V), confidence: 1 } : null, walls: (S.walls ?? []).map(x => ({ point: V(x.point), normal: V(x.normal), extent: x.extent ?? 2 })),
     light: S.light ? { dir: V(S.light.dir), color: new THREE.Color(...S.light.color), ambient: new THREE.Color(...S.light.ambient), level: S.light.level ?? .3 } : { dir: V([.3, .8, .5]).normalize(), color: new THREE.Color(1, .95, .88), ambient: new THREE.Color(.35, .36, .4), level: .3 },
     camera: { noise: S.noise ?? { a: 1e-5, b: 4e-4 }, blur: S.blur ?? .8, black: S.black ?? .005 }, spot: { mode: S.desk ? 'desk' : 'air', pos: S.desk ? V(S.desk.center) : new THREE.Vector3() } };
+  if (S.desk) { const c = S.desk.center, p = F[0].pos; room.spot.pos.y += localDesk(S.points, c[0], c[2], S.desk.y, Math.hypot(c[0] - p[0], S.desk.y - p[1], c[2] - p[2])).h; }   // the desk just there, not the plane as a whole
   room.bgDepthTex = room.depthTex; const hand = new HandPass(W, H);
   // chunked range reads of depth.bin (uint16 millimetres), top row first
   const load = c => { if (cache.has(c)) return cache.get(c); if (wait.has(c)) return wait.get(c);
@@ -42,7 +44,8 @@ export function createVideoRoom(ctx, base, S) {
   room.settle = () => load(Math.floor(index(ctx.source.latest?.mediaTime) / K));
   const ray = new THREE.Vector3();
   room.raycast = (u, v) => { const x = Math.min(w - 1, u * w | 0), y = Math.min(h - 1, (1 - v) * h | 0), z = room.depthTex.image.data[y * w + x]; const cam = ctx.camera; ray.set(u * 2 - 1, 1 - v * 2, .5).applyMatrix4(cam.projectionMatrixInverse); ray.multiplyScalar(z / -ray.z); const point = ray.clone().applyMatrix4(cam.matrixWorld);
-    const onDesk = room.desk && Math.abs(point.y - room.desk.y) < .03; return { point: onDesk ? point.setY(room.desk.y) : point, normal: new THREE.Vector3(0, 1, 0), kind: onDesk ? 'desk' : 'object' }; };
+    const onDesk = room.desk && Math.abs(point.y - room.desk.y) < .03; if (onDesk) { const o = cam.matrixWorld.elements, d = point.clone(), q = [o[12], o[13], o[14]]; const a = deskAt(S.points, room.desk.y, q, [d.x - q[0], d.y - q[1], d.z - q[2]]); a ? point.fromArray(a) : point.setY(room.desk.y); }
+    return { point, normal: new THREE.Vector3(0, 1, 0), kind: onDesk ? 'desk' : 'object' }; };
   room.heightAt = () => room.desk ? room.desk.y : -1e3;
   room.dispose = () => { cache.clear(); room.depthTex.dispose(); room.depthRT.dispose(); hand.rt.dispose(); };
   pose(0); return room;

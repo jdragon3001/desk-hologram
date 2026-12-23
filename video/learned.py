@@ -63,4 +63,9 @@ def many(work, defer=None, on=lambda p: None):
 if __name__ == '__main__':          # learned.py <job folder>... : answers every question left by solve.py --defer
     import glob, pickle, time; t = time.time()
     todo = sorted((p for d in sys.argv[1:] for p in glob.glob(d + '/need_*.pkl')), key=lambda p: 'metric' in p)
-    for p in todo: v = pickle.load(open(p, 'rb')); r = many({'x': v})['x']; q = p.replace('need_', 'net_'); pickle.dump(r, open(q + '.tmp', 'wb'), 4); os.replace(q + '.tmp', q); os.remove(p); print(p, len(v[1]), 'calls', round(time.time() - t, 1), 's', flush=True)
+    for p in todo:                  # each answer is saved as it comes; after 100 s the rest is left for the next part (code 75)
+        v = pickle.load(open(p, 'rb')); part = p.replace('need_', 'part_'); r = pickle.load(open(part, 'rb')) if os.path.exists(part) else []
+        while len(r) < len(v[1]):
+            if time.time() - t > 100: print('handing over at', len(r), 'of', len(v[1])); sys.exit(75)
+            r += many({'x': (v[0], [v[1][len(r)]])})['x']; pickle.dump(r, open(part + '.tmp', 'wb'), 4); os.replace(part + '.tmp', part)
+        q = p.replace('need_', 'net_'); os.replace(part, q); os.remove(p); print(p, len(r), 'calls', round(time.time() - t, 1), 's', flush=True)
