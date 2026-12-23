@@ -8,3 +8,7 @@
 - C5 subtracts the picture's own noise before judging flicker, because a real camera's noise is not the hologram's fault.
 - The iPhone app is a small separate ARKit app that shares the idea and not the code, because Safari on iPhone gives a page no depth or tracking.
 - C4 runs with a filmed hand as the fake webcam and swaps holograms every 75 s, so leaks in loading show too.
+- The black hole bends the lit room picture through the engine (`ctx.render.warps`), not a copy of its own, so light and depth stay right.
+- The screen hologram became heat glass, and the lightning jar was dropped: the first felt like a panel, the second felt like plasma.
+- New holograms compile in the background before they join, because swapping froze the picture.
+- All tests go through one steady worker (`tools/q`), because many small turns on a shared Mac waited longer than they ran.
