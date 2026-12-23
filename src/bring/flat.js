@@ -20,7 +20,7 @@ export async function screenDef(file) {
   const t = new THREE.VideoTexture(v); t.colorSpace = THREE.SRGBColorSpace; return panel(t, v.videoWidth / v.videoHeight, 'Tap to pause, swipe to seek', v);
 }
 const VS = `varying vec2 k; varying vec3 vN,vV; uniform float uB; uniform vec4 uT[10]; uniform int uTN; void main(){ k=uv; vec3 p=position; float a=p.x*uB; if(uB>.01){ p.z=(1.-cos(a))/uB; p.x=sin(a)/uB; } for(int i=0;i<uTN;i++){ vec3 d=p-uT[i].xyz; p.z-=uT[i].w*.018*exp(-dot(d.xy,d.xy)/.0012); } vN=normalize(normalMatrix*vec3(-sin(a),0.,cos(a))); vec4 m=modelViewMatrix*vec4(p,1.); vV=normalize(-m.xyz); gl_Position=projectionMatrix*m; }`;
-function panel(tex, asp, blurb, video) {
+export function panel(tex, asp, blurb, video) {
   const W = asp > 1 ? .26 : .26 * asp, H = W / asp;
   return { blurb, radius: Math.max(W, H) * .5, body: 'float', hover: .16, color: 0xd8dce6, create() {
     const u = { t: { value: tex }, uB: { value: 1.6 }, uT: { value: Array.from({ length: 10 }, () => new THREE.Vector4(0, 0, 0, 0)) }, uTN: { value: 0 }, uG: { value: 1 } }, m = new THREE.Mesh(new THREE.PlaneGeometry(W, H, 60, 34), new THREE.ShaderMaterial({ uniforms: u, side: THREE.DoubleSide, transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, vertexShader: VS,

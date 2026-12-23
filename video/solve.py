@@ -77,6 +77,12 @@ def choose_keys(fi, ti, xy, F, W, most):
 
 
 # ---------- 2 cameras ----------
+def parallax(R, t, X, ci, pi):
+    """how wide apart, in degrees, the rays are that fix a typical point"""
+    v = X[pi] - centre(R, t)[ci]; v /= np.maximum(np.linalg.norm(v, axis=1, keepdims=True), 1e-9); m = np.stack([np.bincount(pi, v[:, i], len(X)) for i in range(3)], 1); m /= np.maximum(np.linalg.norm(m, axis=1, keepdims=True), 1e-9)
+    ang = np.degrees(np.arccos(np.clip((v * m[pi]).sum(1), -1, 1))); par = np.zeros(len(X)); np.maximum.at(par, pi, ang); return 2 * float(np.median(par))
+
+
 def cameras(gray, small, fi, ti, xy, net, W, H, learned):
     F = len(gray); c = np.array([W / 2, H / 2]); sh, sw = small[0].shape[:2]; sx, sy = sw / W, sh / H
     ks = choose_keys(fi, ti, xy, F, W, 20); note('key frames', len(ks), ks.tolist())
@@ -113,9 +119,11 @@ def cameras(gray, small, fi, ti, xy, net, W, H, learned):
     ray = np.c_[(uv - c) / f, np.ones(len(uv))] * np.maximum(dep, 0)[:, None]; Xw = np.einsum('nji,nj->ni', Rk[ci], ray - tk[ci]); wgt = (dep > 0).astype(float); X = np.stack([np.bincount(pi, Xw[:, i] * wgt, len(u)) for i in range(3)], 1) / np.bincount(pi, wgt, len(u))[:, None]
     # BA on key frames: wide net first, then tight
     s = max(.6, max(W, H) / 1920); k1 = 0.; w_dep = 8.
+    free = False                 # the focal length may leave the learned value only when the movement can tell it: real parallax or a wide turn
     for sig, it in ((12 * s, 12), (4 * s, 12), (1.5 * s, 15), (1. * s, 15)):
-        Rk, tk, f, k1, X, e = ba.solve(Rk, tk, f, k1, c, X, ci, pi, uv, dep, w_dep, iters=it, sigma=sig, f0=fL, w_f=12.); inl = e < 4 * sig
-        note(f'ba sigma {sig:.1f}: inliers {inl.mean():.2f}, median {np.median(e[inl]):.2f} px, focal {f:.0f}')
+        par = parallax(Rk, tk, X, ci, pi); turn = float(np.degrees(np.arccos(np.clip((Rk[:, 2] @ Rk[:, 2].T).min(), -1, 1)))); free = sig < 12 * s and (par > 3 or turn > 20)
+        Rk, tk, f, k1, X, e = ba.solve(Rk, tk, f, k1, c, X, ci, pi, uv, dep, w_dep, iters=it, sigma=sig, f0=fL, w_f=12., free_f=free); inl = e < 4 * sig
+        note(f'ba sigma {sig:.1f}: inliers {inl.mean():.2f}, median {np.median(e[inl]):.2f} px, focal {f:.0f}{"" if free else " (held)"}, parallax {par:.1f}, turn {turn:.0f}')
         z = np.einsum('ij,ij->i', Rk[ci, 2], X[pi]) + tk[ci, 2]; keep = inl & (z > .02); n = np.bincount(pi[keep], minlength=len(X)); keep &= n[pi] > 1; ci, uv, dep, tk_id, pi = ci[keep], uv[keep], dep[keep], tk_id[keep], pi[keep]
         u, pi = np.unique(pi, return_inverse=True); X = X[u]
         if len(u) < 50: raise Fail('The camera path could not be worked out. Most of the picture is moving, blurred or without detail. Film slowly, with still things in view.')
@@ -134,11 +142,9 @@ def cameras(gray, small, fi, ti, xy, net, W, H, learned):
     else: pick = np.arange(len(X))
     lut = np.full(len(X), -1); lut[pick] = np.arange(len(pick)); api = lut[api]; q = api >= 0; aci, api, auv, adep = aci[q], api[q], auv[q], adep[q]; X = X[pick]
     for sig, it in ((1.5 * s, 6), (.7 * s, 10)):
-        Ra, ta, f, k1, X, e = ba.solve(Ra, ta, f, k1, c, X, aci, api, auv, adep, w_dep, iters=it, sigma=sig, f0=fL, w_f=12., smooth=250.); inl = e < 4 * sig; note(f'full ba sigma {sig:.1f}: inliers {inl.mean():.2f}, median {np.median(e[inl]):.2f} px, focal {f:.0f}')
+        Ra, ta, f, k1, X, e = ba.solve(Ra, ta, f, k1, c, X, aci, api, auv, adep, w_dep, iters=it, sigma=sig, f0=fL, w_f=12., smooth=250., free_f=free); inl = e < 4 * sig; note(f'full ba sigma {sig:.1f}: inliers {inl.mean():.2f}, median {np.median(e[inl]):.2f} px, focal {f:.0f}')
         n = np.bincount(api[inl], minlength=len(X)); inl &= n[api] > 2; aci, api, auv, adep, e = aci[inl], api[inl], auv[inl], adep[inl], e[inl]; u, api = np.unique(api, return_inverse=True); X = X[u]
-    # how wide apart are the rays that fix each point
-    C = centre(Ra, ta); v = X[api] - C[aci]; v /= np.linalg.norm(v, axis=1, keepdims=True); m = np.stack([np.bincount(api, v[:, i], len(X)) for i in range(3)], 1); m /= np.linalg.norm(m, axis=1, keepdims=True); ang = np.degrees(np.arccos(np.clip((v * m[api]).sum(1), -1, 1))); par = np.zeros(len(X)); np.maximum.at(par, api, ang)
-    return dict(R=Ra, t=ta, f=f, X=X, ci=aci, pi=api, uv=auv, e=e, ks=ks, parallax=2 * float(np.median(par)), fL=fL, c=c, W=W, H=H)
+    return dict(R=Ra, t=ta, f=f, X=X, ci=aci, pi=api, uv=auv, e=e, ks=ks, parallax=parallax(Ra, ta, X, aci, api), fL=fL, c=c, W=W, H=H)
 
 
 # ---------- 3 depth ----------
