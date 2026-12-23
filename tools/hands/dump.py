@@ -1,5 +1,5 @@
 # The same hand model as the app, run natively without a browser (for when the GPU queue is full). Same output as dump.mjs.
-# uv run --offline --with mediapipe --with opencv-python-headless python -I tools/hands/dump.py <out folder> <clip.mp4[=name]>...
+# uv run --offline --with mediapipe --with opencv-python-headless python -I tools/hands/dump.py <out folder> <clip.mp4[@start,seconds][=name]>...
 import sys, os, json, time, cv2, numpy as np, mediapipe as mp
 from mediapipe.tasks.python import vision, BaseOptions
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); out = sys.argv[1]; os.makedirs(out, exist_ok=True)
@@ -12,11 +12,11 @@ def rows(r, q):
         o.append({'apparent': H[0].category_name.lower(), 'score': round(s * .5 if cut else min(1, s * 1.02) if q else s, 3), 'zoomed': int(bool(q)), 'lm': [round(v, 5) for p in L for v in (k[0] + p.x * k[2], k[1] + p.y * k[3], p.z)], 'world': [round(v, 5) for p in W for v in (p.x, p.y, p.z)]})
     return o
 for a in sys.argv[2:]:
-    f, _, name = a.partition('='); name = name or os.path.splitext(os.path.basename(f))[0]; v = cv2.VideoCapture(f); fps = v.get(5); step = max(1, round(fps / 30)); fps /= step; full, near, F, i = make(), make(), [], -1
+    f, _, name = a.partition('='); name = name or os.path.splitext(os.path.basename(f.split('@')[0]))[0]; f, _, cut = f.partition('@'); a0, n0 = map(float, (cut or '0,1e9').split(',')); v = cv2.VideoCapture(f); fps = v.get(5); v.set(0, a0 * 1000); most = n0 * fps; step = max(1, round(fps / 30)); fps /= step; full, near, F, i = make(), make(), [], -1
     spot = json.load(open(ROOT + f'/media/truth/touch/{name}/truth.json')) if '/truth/touch/' in f else None
     while True:
         ok, im = v.read(); i += 1
-        if not ok: break
+        if not ok or i > most: break
         if i % step: continue
         h, w = im.shape[:2]; k = min(1, 640 / max(w, h)); im = cv2.resize(im, (round(w * k), round(h * k)), interpolation=cv2.INTER_AREA); h, w = im.shape[:2]; bw = .5; bh = min(1, bw * w / h); cx, cy = .5, .5
         if spot: c = spot['camera']; q = np.array(c['quat']); R = lambda p, q=q: p - 2 * q[3] * np.cross(q[:3], p) + 2 * np.cross(q[:3], np.cross(q[:3], p)); p = R(np.array(spot['ball']['home']) - c['pos']); cx, cy = (c['cx'] - c['fx'] * p[0] / p[2]) / 1280, (c['cy'] + c['fy'] * p[1] / p[2]) / 720

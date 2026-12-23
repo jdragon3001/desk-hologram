@@ -39,12 +39,14 @@ export function createTouch(ctx) {
     if (h.grip < .5) { s.gripOpen.t = t; s.gripOpen.p.copy(P.pos); }
     const kc = s.c ? 1 - Math.exp(-dt / .05) : 1; s.c ??= [0, 0, 0, 0, 0]; for (let i = 0; i < 5; i++) s.c[i] += (h.curl[i] - s.c[i]) * kc;   // one shaky frame does not change what the hand is doing
     s.point = pointing(s.c, s.point); s.swipe = s.c[1] < .3 && (s.c[3] > .42 || P.open > .4); s.speed = P.vel.length();
+    // a palm that turns over from one picture to the next is not a hand (yet): the tracker is guessing at something half hidden
+    if (!s.nor) s.nor = P.normal.clone(); if (s.nor.dot(P.normal) < .35) s.odd = t; s.nor.lerp(P.normal, 1 - Math.exp(-dt / .06)).normalize();
     // working at the desk: palm down, fingertips on or just over it. Slow to believe, slower to forget.
     let low = 9; for (const i of TIP) low = Math.min(low, h.joints[i].y); const down = P.up < -.3 || (P.up < .25 && h.joints[9].y > low + .02);
     const atDesk = y != null ? down && low - y < .05 : down && P.up < -.6 && s.speed < .15;
     // a palm that has faced down in one place for a while is resting or typing, wherever the desk is thought to be
     if (!s.post || s.holding || P.pos.distanceTo(s.post) > .06) { (s.post ??= V()).copy(P.pos); s.postAt = t; }
-    const rests = t - s.postAt > 1.3 && P.up < -.3;
+    let rests = t - s.postAt > .9 && P.up < -.3; if (!rests && P.up < -.3 && s.drift < .1) for (const k of hands.values()) if (k !== s && k.seen > t - .1 && k.work > .7 && k.h.palm.up < -.3 && Math.abs(k.h.palm.pos.y - P.pos.y) < .07) rests = true;   // both hands at the keyboard
     s.work = clamp(s.work + ((atDesk || rests) && !s.point ? dt / .25 : -dt / (s.point ? .12 : .45))); s.lift = y != null ? low - y : 1;
     // carrying something: closed for a while without holding a hologram
     s.carry = !s.holding && !s.point && (h.grip > .5 || h.pinch.strength > .85) ? Math.min(.6, s.carry + dt) : Math.max(0, s.carry - dt * 2.5);
@@ -93,11 +95,11 @@ export function createTouch(ctx) {
     if (T.justEnded) T.left = t;
     if (T.tap && !T.told && !T.on) { // a tap has to come clearly away again; a hand about to grasp only flickers at the surface
       if (mine || s.want || t - T.left > .25 || T.left - T.began > .25 || T.deep < .008 || S.held) T.tap = false;
-      else if (-T.depth > .022 && h.palm.vel.dot(a.copy(B.pos).sub(h.palm.pos).normalize()) < -.15 && t - last > F.pokeAgain && s.intent > .7 && !S.grips.length) { T.tap = false; S.poked.set(s.id, t); return tell(B, S, s, T, t); }
+      else if (-T.depth > .022 && h.palm.vel.dot(a.copy(B.pos).sub(h.palm.pos).normalize()) < -.28 && t - last > F.pokeAgain && s.intent > .7 && !S.grips.length) { T.tap = false; S.poked.set(s.id, t); return tell(B, S, s, T, t); }
     }
     if (!T.on || mine || T.told) return; T.deep = Math.max(T.deep, T.depth);
     const tip = h.joints[TIP[f]];
-    if (T.justBegan) { T.deep = 0; T.tap = false; T.moved = 0; T.way = 0; T.radial = 0; T.along = 0; T.ok = T.fresh && T.intent > .5 && t - s.born > .08 && !S.two && t > S.quiet && !B.calling; }
+    if (T.justBegan) { T.deep = 0; T.tap = false; T.moved = 0; T.way = 0; T.radial = 0; T.along = 0; T.ok = T.fresh && T.intent > .5 && t - s.born > .08 && !(t - s.odd < .4) && !S.two && t > S.quiet && !B.calling; }
     if (!T.ok || S.two || t < S.quiet || s.c[f] > .6) { T.told = true; return; }
     // how it came in, over the last tenth of a second; the clearest look so far counts
     const e = c.copy(tip).sub(T.trail[0].p), ez = e.dot(u), way = e.addScaledVector(u, -Math.sign(ez) * Math.min(Math.abs(ez), F.viewJump)).length(); // depth jitters: that much is not movement
@@ -123,7 +125,7 @@ export function createTouch(ctx) {
   // ---- holding ------------------------------------------------------------------------------------------
   const point = (g, o) => o.copy(g.mode === 'pinch' ? g.s.h.pinch.pos : g.s.h.palm.pos);
   function wants(B, S, s, t) {
-    if (s.holding && s.holding !== B) return null; const h = s.h, R = B.radius, P = h.palm; if (t - s.born < .07 || (!S.grips.length && t - S.letGo < (S.thrown ? .5 : .8))) return null;   // just let go: fingers may brush together
+    if (s.holding && s.holding !== B) return null; const h = s.h, R = B.radius, P = h.palm; if (t - s.odd < .4 || t - s.born < .07 || (!S.grips.length && t - S.letGo < (S.thrown ? .5 : .8))) return null;   // just let go: fingers may brush together
     const near = (o, reach) => S.grips.length > 0 ||  t - o.t < .28 || (t - o.t < 1.2 && o.p.distanceTo(B.pos) < R + reach + .04);           // it closed here, not on the way here
     if (s.carry < .4 || S.grips.length) {                                  // a hand that was closed all along is carrying something else
     const pg = h.pinch.strength > F.pinchOn ? gap(B, h.pinch.pos, 0) : 9; if (pg < -.012 && h.pinch.strength > .85 && s.work < .3) s.inIt ??= t; else if (pg > 0) s.inIt = null;   // fingers shut deep inside it for a while: meant, even if the closing was not seen

@@ -18,7 +18,7 @@ def load(name):
     try: p = hf_hub_download(repo, 'model.safetensors', local_files_only=True)
     except Exception: p = hf_hub_download(repo, 'model.safetensors')
     net = create_object(load_config(MODEL_REGISTRY[cfg])); sd = {k.removeprefix('model.'): v for k, v in load_file(p).items()}
-    miss, extra = net.load_state_dict(sd, strict=False); miss = [m for m in miss if 'gs_' not in m]
+    miss, extra = net.load_state_dict(sd, strict=False); miss = [m for m in miss if 'gs_' not in m and 'output_conv2_aux' not in m]   # the ray heads are not used here
     if miss: raise RuntimeError(f'{repo}: missing weights {miss[:4]}')
     return net.eval().to(DEV)
 

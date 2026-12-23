@@ -1,0 +1,16 @@
+name: DeskHologram
+options: { bundleIdPrefix: local.deskhologram, deploymentTarget: { iOS: "18.0" } }
+targets:
+  DeskHologram:
+    type: application
+    platform: iOS
+    sources: [App]
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Hologram
+        NSCameraUsageDescription: The camera shows your room and finds your hand. Nothing is stored or sent.
+        UIRequiredDeviceCapabilities: [arkit]
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+    settings: { base: { SWIFT_VERSION: "5.0", TARGETED_DEVICE_FAMILY: "1,2", CODE_SIGN_STYLE: Automatic } }
