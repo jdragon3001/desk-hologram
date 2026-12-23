@@ -44,7 +44,7 @@ void main(){
   float d = mix(zb, z, step(.5, fore)); vec3 n, p = world(vUv, d);
   if (fore > .5 || uHasBg < .5) n = fit(tDepth, vUv, z, uPx * mix(5., 3.5, fore), .02 + .03 * z);
   else n = fit(tBg, vUv, zb, vec2(1.6) / vec2(textureSize(tBg, 0)), .03 + .04 * zb);
-  float tol = .012 + .016 * d, desk = uDeskOn * (1. - smoothstep(tol, tol * 3.5, abs(p.y - uDeskY))) * smoothstep(.3, .8, n.y + .12) * (1. - step(.5, fore));
+  float tol = .012 + .016 * d, desk = uDeskOn * (1. - smoothstep(tol, tol * 3.5, abs(p.y - uDeskY))) * max(smoothstep(.3, .8, n.y + .12), 1. - smoothstep(tol * .7, tol * 1.5, abs(p.y - uDeskY))) * (1. - step(.5, fore));      // at desk height it is desk, even where a crack in the learned depth tilts the surface
   float snap = desk * (1. - smoothstep(tol, tol * 2.2, abs(p.y - uDeskY)));                       // a book on the desk keeps its own height, so a shadow falls on it once and in the right place
   if (snap > 0.) { vec3 r = uCamW * rayV(vUv); float zd = (uDeskY - uCamP.y) / min(r.y, -1e-4); d = mix(d, zd, snap); n = normalize(mix(n, vec3(0, 1, 0), snap)); }
   o = vec4(n, d); o1 = vec4(desk, fore, max(smoothstep(.3, .7, hand), fore * .7), z);          // blurred before use: a mask with a hard edge would show as a line of light
@@ -60,8 +60,8 @@ export const LIGHT = CAM + /* glsl */`
 uniform sampler2D tG, tM, tGrid, tBg, tDepth, tSolid; uniform int uN; uniform vec4 uL[${8}]; uniform vec4 uC[${8}];     // xyz, radius; intensity rgb
 uniform vec4 uMain; uniform vec3 uTot; uniform vec4 uTop; uniform float uGridOn, uHasBg, uNS, uSolidOn; uniform vec4 uS[${26}]; uniform mat4 uVP, uVI; uniform vec4 uSolidBox;
 float sphereBlock(vec3 p, vec3 L, float dist, float ang){                                        // soft shadow of hand spheres
-  float vis = 1.; for (int i = 0; i < ${26}; i++) { if (float(i) >= uNS) break; vec3 d = uS[i].xyz - p; float t = dot(d, L); if (t < uS[i].w * 1.2 || t > dist) continue;
-    float off = length(d - L * t), a = uS[i].w / t; vis = min(vis, smoothstep(-ang * .7, ang + a * .15, off / t - a * .8)); } return vis; }
+  float vis = 1.; for (int i = 0; i < ${26}; i++) { if (float(i) >= uNS) break; vec3 d = uS[i].xyz - p; float t = dot(d, L); if (t < uS[i].w || t > dist) continue; float near = smoothstep(1., 4., t / uS[i].w) * smoothstep(1., .75, t / dist);      // fades in, so a finger never draws its own outline
+    float off = length(d - L * t), a = uS[i].w / t; vis = min(vis, 1. - .7 * near * (1. - smoothstep(-ang * .7, ang + a * .15, off / t - a * .8))); } return vis; }
 float march(vec3 p, vec3 q, float jit){                                                          // things standing on the desk, from the learned depth
   float hit = 0.; for (int i = 0; i < 12; i++) { float k = (float(i) + jit) / 12.; k = k * k * .92 + .015; vec4 c = uVI * vec4(mix(p, q, k), 1.); if (c.z > -.05) break; vec2 uv = (c.xy / (-c.z)) / uTan * .5 + .5;
     if (any(lessThan(uv, vec2(0.))) || any(greaterThan(uv, vec2(1.)))) break; float z = uHasBg > .5 ? texture(tBg, uv).r : texture(tDepth, uv).r, d = -c.z - z;
@@ -72,7 +72,7 @@ void main(){
   float hand = m.z, fore = m.y, rough = mix(.5, .42, hand), al = rough * rough;
   for (int i = 0; i < ${8}; i++) { if (i >= uN) break; vec3 d = uL[i].xyz - p; float r2 = uL[i].w * uL[i].w, d2 = dot(d, d), dl = sqrt(d2) + 1e-5; vec3 L = d / dl;
     float s = sqrt(r2 / (d2 + r2)), nl = dot(n, L);                                              // s: half-angle of the lamp; it wraps light around the surface
-    vec3 wrap = vec3(s * .55) + hand * vec3(.12, .05, .03);                                     // skin lets red further round
+    vec3 wrap = vec3(s * .55) + hand * vec3(.42, .35, .33) + .6 * smoothstep(.4, 1.2, dl);                                     // skin lets red further round
     vec3 c = max((vec3(nl) + wrap) / (1. + wrap), 0.); c *= mix(vec3(1.), c, .35);
     vec3 I = uC[i].rgb / (d2 + r2 * .8); E += I * c / PI;
     float back = hand * pow(sat(-nl), 2.) * smoothstep(1., .6, texture(tDepth, vUv).g);     // light through thin fingers
@@ -84,8 +84,8 @@ void main(){
     for (int y = 0; y < 8; y++) for (int x = 0; x < 8; x++) { vec3 c = texelFetch(tGrid, ivec2(x, y), 0).rgb; vec2 xz = uTop.xy + (vec2(x, y) + .5 - 4.) / 4. * uTop.z * vec2(1, -1); vec2 d = xz - p.xz; float r2 = dot(d, d) + h * h, k = h / (r2 * sqrt(r2)), l = luma(c) + 1e-4; e += mix(uTot * l / luma(uTot + 1e-6), c, .35) * k; q += d * l * k; w += l; }
     e *= luma(uTot) / (w * PI); E = mix(E, e, m.x); dir = mix(dir, vec3(q.x, h, q.y), m.x); }
   vec3 tl = uMain.xyz - p; float dist = length(tl); tl /= dist + 1e-5; float ang = clamp(uMain.w / dist, .05, 1.2), vis = 1.;
-  if (luma(E) > 1e-5) { if (fore < .5) { vis = sphereBlock(p, tl, dist, ang); if (m.x > .05) vis *= mix(1., march(p + vec3(0, .004, 0), uMain.xyz, ign(gl_FragCoord.xy)), .85 * m.x); } }
-  float solid = 0.; if (uSolidOn > .5 && fore < .5) { vec2 su = (p.xz - uSolidBox.xy) / uSolidBox.z * vec2(.5, -.5) + .5; if (all(greaterThan(su, vec2(0.))) && all(lessThan(su, vec2(1.)))) { vec2 s = texture(tSolid, su).rg; vec2 q = su * 2. - 1.; solid = max(s.r * .8, s.g * .55) * smoothstep(.05, .0, abs(p.y - uSolidBox.w)) * smoothstep(1., .7, length(q)); } }
+  if (luma(E) > 1e-5) { if (fore < .9) { vis = mix(1., sphereBlock(p, tl, dist, max(ang, .3)), 1. - .6 * hand); if (m.x > .05) vis *= mix(1., march(p + vec3(0, .004, 0), uMain.xyz, ign(gl_FragCoord.xy)), .85 * m.x); vis = mix(vis, 1., smoothstep(.1, .9, fore)); } }
+  float solid = 0.; if (uSolidOn > .5 && fore < .9) { vec2 su = (p.xz - uSolidBox.xy) / uSolidBox.z * vec2(.5, -.5) + .5; if (all(greaterThan(su, vec2(0.))) && all(lessThan(su, vec2(1.)))) { vec2 s = texture(tSolid, su).rg; vec2 q = su * 2. - 1.; solid = max(s.r * .8, s.g * .55) * smoothstep(.05, .0, abs(p.y - uSolidBox.w)) * smoothstep(1., .7, length(q)) * smoothstep(.9, .1, fore); } }
   vec3 dv = transpose(uCamW) * normalize(dir + 1e-5);
   o = vec4(E, vis); o1 = vec4(S * mix(vis, 1., .3), solid); o2 = vec4(dv.xy, m.x, hand);
 }`;
@@ -110,11 +110,11 @@ void main(){
   vec3 p = world(vUv, z); float patchK = 0.;
   if (desk > .01 && uGridOn > .5) { vec2 t = (p.xz - uTop.xy) / uTop.z * vec2(.5, -.5) + .5; if (all(greaterThan(t, vec2(0.))) && all(lessThan(t, vec2(1.)))) { float day = smoothstep(.015, .16, luma(base)); vec2 q = t * 2. - 1.;                            // by day added light cannot show, so the shadow carries the presence
     patchK = (1. - exp(-texture(tTop, t).a * mix(10., 14., day))) * uPatch * mix(.85, 1.1, day) * desk * smoothstep(1., .6, length(q)); } }
-  float vis = e.a; vec3 add = alb * e.rgb * vis * (1. + rel) * mix(1.5, 1., desk) + s.rgb * (1. + hp * .8);
+  float vis = e.a; vec3 add = alb * e.rgb * vis * (1. + rel) * mix(mix(.8, 2.1, exp(-dot(p - vec3(uFoot.x, uDeskY + .15, uFoot.y), p - vec3(uFoot.x, uDeskY + .15, uFoot.y)) * 3.)), 1., desk) + s.rgb * (1. + hp * .8);
   // varnish: a mirror image, blurred more the further the thing is from the wood, broken up by the grain
   if (desk > .01 && uGridOn > .5) { vec4 q = uMirM * vec4(p.x, uDeskY, p.z, 1.); vec2 mu = q.xy / q.w + vec2(hp * .006, hp * .012); vec3 vd = normalize(uCamP - p); float c = sat(vd.y), F = .04 + .96 * pow(1. - c, 5.);
     float up = smoothstep(0., .35, mu.y > 0. ? length(p.xz - uFoot.xy) / max(uFoot.z, .05) * .35 : 0.); vec3 r = mix(texture(tMir, mu).rgb, texture(tMirB, mu).rgb, .72 + .28 * up);
-    vec2 ed = smoothstep(vec2(0.), vec2(.06), mu) * smoothstep(vec2(0.), vec2(.06), 1. - mu); r = mix(r, luma(r) * uTot / max(luma(uTot), 1e-5), .45); r *= mix(vec3(1.), alb / max(luma(alb), .02), .35); add += r * F * uGloss * ed.x * ed.y * desk * clamp(1. + hp * 2.2, .3, 1.9) * mix(.35, 1., vis) * exp(-pow(length(p.xz - uFoot.xy) / (uFoot.z * 1.7), 2.));      } // a weak smear that dies away toward the viewer; the pool is the main light
+    vec2 ed = smoothstep(vec2(0.), vec2(.06), mu) * smoothstep(vec2(0.), vec2(.06), 1. - mu); r = mix(r, luma(r) * uTot / max(luma(uTot), 1e-5), .45); r *= mix(vec3(1.), alb / max(luma(alb), .02), .35); add += r * F * uGloss * ed.x * ed.y * desk * clamp(1. + hp * 2.2, .3, 1.9) * mix(.35, 1., vis) * exp(-pow(length(p.xz - uFoot.xy) / (uFoot.z * 1.3), 2.));      } // a weak smear that dies away toward the viewer; the pool is the main light
   add *= uLight; add *= 1. - patchK * .8; vec3 room = V * (1. - patchK * min(uLight, 1.)) * (1. - s.a) / uExpo;
   o = vec4(room + add / (1. + add * .35), 1.);
 }`;
@@ -141,17 +141,21 @@ export const BLOOMUP = /* glsl */`uniform sampler2D tV, tB; uniform vec2 uPx; un
 
 // The camera: softness, bloom, roll-off, black level, grain, screen curve, dither
 export const FINAL = WARP + /* glsl */`
-uniform sampler2D tHolo, tRoom, tBloom, tLow2, tNoise, tDepth; uniform vec2 uPx, uCam, uSeed, uNoise; uniform float uSoft, uBloom, uBlack, uGrain, uTintK; uniform sampler2D tAvg;
+uniform sampler2D tHolo, tRoom, tBloom, tLow2, tNoise, tDepth; uniform vec2 uPx, uCam, uSeed, uNoise; uniform float uSoft, uBloom, uBlack, uGrain, uTintK, uBody; uniform sampler2D tAvg, tBody;
 #define uRoomA texture(tAvg, vec2(.5))
 
 vec3 srgb(vec3 c){ return mix(c * 12.92, 1.055 * pow(max(c, 1e-6), vec3(1. / 2.4)) - .055, step(.0031308, c)); }
 vec3 cubic(sampler2D t, vec2 uv){ vec2 s = vec2(textureSize(t, 0)), p = uv * s, c = floor(p - .5) + .5, f = p - c, w0 = f * (-.5 + f * (1. - .5 * f)), w1 = 1. + f * f * (-2.5 + 1.5 * f), w2 = f * (.5 + f * (2. - 1.5 * f)), w3 = f * f * (-.5 + .5 * f), w12 = w1 + w2, a = (c - 1.) / s, b = (c + w2 / w12) / s, d = (c + 2.) / s;
   vec3 r = texture(t, vec2(b.x, a.y)).rgb * w12.x * w0.y + texture(t, vec2(a.x, b.y)).rgb * w0.x * w12.y + texture(t, b).rgb * w12.x * w12.y + texture(t, vec2(d.x, b.y)).rgb * w3.x * w12.y + texture(t, vec2(b.x, d.y)).rgb * w12.x * w3.y; return max(r / (w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y), 0.); }
 void main(){
-  float dk, dq, hm = texture(tDepth, vUv).g, soft = uSoft + 1.5 * (1. - abs(2. * hm - 1.)); vec3 D = vec3(0.);      // a finger's outline is never razor sharp in a webcam
-  for (int i = 0; i < 5; i++) { vec2 e = i == 0 ? vec2(0.) : vec2(i % 2 == 0 ? 1. : -1., i < 3 ? 1. : -1.) * (i < 3 ? vec2(1., .42) : vec2(.42, 1.)); vec2 u = vUv + e * soft * uPx; D += (ok4(texture(tHolo, u)).rgb - texture(tRoom, warp(u, dq)).rgb * (1. - dq)) * (i == 0 ? .28 : .18); }
+  float dk, dq, hm = texture(tDepth, vUv).g, soft = uSoft + 1.5 * (1. - abs(2. * hm - 1.)); vec3 D = vec3(0.); float dw = 0.;      // a finger's outline is never razor sharp in a webcam
+  for (int i = 0; i < 5; i++) { vec2 e = i == 0 ? vec2(0.) : vec2(i % 2 == 0 ? 1. : -1., i < 3 ? 1. : -1.) * (i < 3 ? vec2(1., .42) : vec2(.42, 1.)); vec2 u = vUv + e * soft * uPx; vec3 d = ok4(texture(tHolo, u)).rgb - texture(tRoom, warp(u, dq)).rgb * (1. - dq); float k = (i == 0 ? .28 : .18) / (1. + max(luma(d), 0.)); D += d * k; dw += k; }
+  D /= dw;      // one hot pixel may not print five dots
   vec2 wu = warp(vUv, dk); vec3 B = cubic(tRoom, wu) * (1. - dk), pos = max(D, 0.), neg = min(D, 0.);
   vec3 here = mix(uRoomA.rgb, texture(tLow2, vUv).rgb, .5), tint = here / max(luma(here), 1e-3); pos *= mix(vec3(1.), clamp(tint, .4, 2.2), uTintK);      // the room colours the hologram
+  // by day light alone has no body: what glows also dims the room behind it, softly and only where it is dense; never on a hand
+  float day = smoothstep(.03, .16, max(luma(uRoomA.rgb), luma(here))), dense = max(luma(texture(tBody, vUv).rgb) - .008, 0.);
+  B *= 1. - day * uBody * (1. - exp(-dense * 9.)) * (1. - hm) * exp(-luma(pos) * 1.5); pos = max(mix(vec3(luma(pos)), pos, 1. + .3 * day * uBody), 0.);
   pos += texture(tBloom, vUv).rgb * uBloom;
   vec3 base = max(B + neg, min(B, vec3(uBlack))), room = max(1. - base, .02), x = pos / room, c = base + room * x / pow(1. + pow(x, vec3(2.2)), vec3(1. / 2.2));     // brights roll off, dim light is untouched
   vec3 nz = texture(tNoise, vUv * uCam / 256. + uSeed).rgb * 2. - 1.; float cover = sat(-luma(neg) / max(luma(B), .01)), L = luma(c), Lb = luma(base);

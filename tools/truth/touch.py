@@ -16,16 +16,19 @@ clip('t01-poke-laptop', 'daylight', 6, laptop(.48, .02), dict(sex='male', skin='
      lambda r: dict(R=M.poke(r, 1, .2) + M.poke(r, 1, 2.1, side=(.1, .55, -.75), deep=.045, dwell=.3) + M.poke(r, 1, 4.0, side=(.75, .1, -.6), deep=.02, dwell=.08)))
 clip('t02-pass-desk', 'office', 6,  desk((.0, -.08, .16), .08), dict(sex='female', skin='young_asian_female', clothes='female_elegantsuit01', hair='bob01', hand=-.3),
      lambda r: dict(R=M.sweep(r, 1, .1, -(r + .075), y=.03, T=1.15) + M.sweep(r, 1, 1.75, r + .075, y=0, T=1.3, back=True) + M.sweep(r, 1, 3.6, 0, y=.0, T=1.5, x=.22) + [M.K(5.9, 'middle', (.05, .0, -(r + .10)), (-.2, .25, .95), (-.1, -1, .2), 'relaxed')]), stop=156)
-def _pinch(r): k, e = M.pinchhold(r, 1, .3); k2, e2 = M.pinchhold(r, 1, 3.6, lift=(-.05, .04, -.02), hold=.7); return dict(R=k + k2, holds=[e, e2])
-clip('t03-pinch-laptop', 'office', 6.4, laptop(.42, -.02, .16, .07), dict(sex='male', skin='young_african_male', clothes='male_casualsuit06', hair='afro01'), _pinch)
-def _cup(r): k, e = M.cup(r, 1, .3, hold=2.4); return dict(R=k, holds=[e])
-clip('t04-cup-desk', 'kitchen', 5.6, desk((.02, -.06, .19), .075, cam=(0, -.34, .53)), dict(sex='male', skin='middleage_caucasian_male', clothes='male_casualsuit03', hair='short04', hand=.4), _cup)
+def _pinch(r): k, e = M.pinchhold(r, 1, .3); return dict(R=k, holds=[e])
+clip('t03-pinch-laptop', 'office', 3, laptop(.42, -.02, .16, .07), dict(sex='male', skin='young_african_male', clothes='male_casualsuit06', hair='afro01'), _pinch)
+def _cup(r): k, e = M.cup(r, 1, .2, hold=.95); return dict(R=k, holds=[e])
+clip('t04-cup-desk', 'kitchen', 3, desk((.02, -.06, .19), .075, cam=(0, -.34, .53)), dict(sex='male', skin='middleage_caucasian_male', clothes='male_casualsuit03', hair='short04', hand=.4), _cup)
 def _two(r): k, e = M.stretch(r, .3); return dict(R=k[1], L=k[-1], holds=[e])
 clip('t05-stretch-laptop', 'evening', 5, laptop(.52, 0, .17, .085), dict(sex='female', skin='young_caucasian_female', clothes='female_casualsuit01', hair='ponytail01', hand=-.2, hsv=(.95, .6, 1.1)), _two)
 def _throw(r): k, e = M.grab(r, 1, 2.4, hold=.35, throw=(-.6, .45, .6)); return dict(R=M.flick(r, 1, .2) + k, holds=[e], flick=1.07)
 clip('t06-flick-throw-desk', 'daylight', 5.6, desk((-.02, -.05, .17), .075), dict(sex='male', skin='young_asian_male', clothes='male_casualsuit02', hair='short01', hsv=(.0, .35, .8)), _throw)
-def _two_pokes(r): a = M.poke(r, -1, 0, side=(.72, .18, -.45), shape='lazypoint', deep=.025); b = M.poke(r, -1, 1.25, side=(.6, .45, -.4), shape='lazypoint', deep=.04, dwell=.1); return dict(L=[k for k in a if k['t'] < 1.4] + b[1:])
-clip('t07-poke-left-dim', 'red', 3, laptop(.60, -.03, .19, .09, person=1.1, fov=58), dict(sex='female', skin='young_african_female', clothes='female_elegantsuit01', hair='braid01', hand=-.5, hsv=(.62, .7, 1.2)), _two_pokes, blur=.5, every=1)
+# front pass on the line from the camera to the ball (t02's low pass misses the outline): over the ball at 8 cm, back at 6 cm, no contact
+clip('t13-front-desk', 'daylight', 3, desk((.0, -.08, .15), .075), dict(sex='male', skin='young_asian_male', clothes='male_casualsuit02', hair='short01', hsv=(.0, .35, .8)),
+     lambda r: dict(R=M.sweep(r, 1, .1, -(r + .08) * .6, y=(r + .08) * .8, T=1.15) + M.sweep(r, 1, 1.55, -(r + .06) * .6, y=(r + .06) * .8, T=1.2, back=True, shape='flat')), every=1)
+def _two_pokes(r): a = M.poke(r, -1, 0, side=(.3, .4, -.85), shape='lazypoint', deep=.025); b = M.poke(r, -1, 1.3, side=(.15, .55, -.75), shape='lazypoint', deep=.04, dwell=.1); return dict(L=[k for k in a if k['t'] < 1.4] + b[1:])
+clip('t14-poke-left-evening', 'evening', 3, laptop(.52, -.02, .18, .08, person=1.0, fov=56), dict(sex='female', skin='young_african_female', clothes='female_elegantsuit01', hair='braid01', hand=-.5, hsv=(.62, .7, 1.2)), _two_pokes, blur=.5, every=1, screen=3)
 clip('t08-pass-near', 'night', 6, laptop(.33, .0, .20, .05, person=.8, fov=60, pitch=-1), dict(sex='male', skin='young_caucasian_male2', clothes='male_casualsuit05', hair='short03', hand=.5, thick=.4),
      lambda r: dict(R=M.sweep(r, 1, .1, -(r + .05), y=.0, T=1.2, x=.15, shape='flat', f=(-.2, 1, .2), n=(0, -.15, 1), anchor='palm') + M.sweep(r, 1, 2.0, .0, y=.0, T=1.5, x=.15, shape='relaxed', f=(-.25, .95, .25), n=(-.1, -.2, 1), back=True, anchor='palm') + M.poke(r, 1, 4.0, deep=.025)))
 def _two2(r): k, e = M.stretch(r, .4, far=.10, tilt=-.2, hold=.8); return dict(R=k[1], L=k[-1], holds=[e])
@@ -42,7 +45,7 @@ clip('t12-typing-desk', 'night', 6, desk((-.03, .0, .20), .075, cam=(.10, -.345,
 
 if __name__ == '__main__':
     a = sys.argv[sys.argv.index('--') + 1:]; name, mode = a[0], a[1]; spp = int(a[2]) if len(a) > 2 else 32; c = CL[name]; v = c['view']; EV = c.get('every', 1 if name[:3] == 't01' else 2); W, H, FPS = 1280, 720, 30; NF = round(c['sec'] * FPS); D = f'{C.ROOT}/out/truth/{name}'; os.makedirs(D, exist_ok=True)
-    S = C.start(W, H, spp); info = R.build(c['room']); cam = C.camera(v['cam'], v.get('look'), v['fov'], math.radians(v.get('yaw', 0)), math.radians(v.get('pitch', 0))); bpy.context.view_layer.update(); F = C.Frame(cam)
+    S = C.start(W, H, spp); info = R.build(c['room']); scr = c.get('screen'); scr and (R.LIGHTS.clear(), R.area((0, v['cam'][1] + .01, v['cam'][2] - .11), (0, v['cam'][1] - 1, v['cam'][2] - .02), .32, scr, (.84, .92, 1), .2, name='laptop screen'), info.update(lights=list(info['lights']) + list(R.LIGHTS))); cam = C.camera(v['cam'], v.get('look'), v['fov'], math.radians(v.get('yaw', 0)), math.radians(v.get('pitch', 0))); bpy.context.view_layer.update(); F = C.Frame(cam)
     close = 'desk' in name or v['r'] < .06; h = Human('p', **c['human'], sub=2 if close else 1, clothsub=1 if close else 0, arms=''.join(q for q in 'RL' if q in c['script'](v['r'])) if 'desk' in name else ''); Y = rot((0, 0, 1), math.radians(v['yawp'])); mid = (h.rest['upperarm01.L']['head'] + h.rest['upperarm01.R']['head']) / 2; h.place(np.array(v['sh']) - Y @ mid, math.radians(v['yawp']))
     ctr = np.array(v['c'], float); r = v['r']; to_dir = lambda d: Y @ np.array([-d[0], -d[2], d[1]]); to = lambda p: ctr + to_dir(p); s = c['script'](r); holds = s.pop('holds', []); fl = s.pop('flick', None)      # person: right=-x, up=z, forward=-y
     tr = {q: M.Track(k, h, q, NF, FPS, to, to_dir, seed=hash(name) % 1000 if 0 else sum(map(ord, name)) + ord(q)) for q, k in s.items()}

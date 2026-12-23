@@ -5,7 +5,7 @@ import { material, draw, target, shared } from './pass.js';
 import * as S from './shaders.js';
 import { createEnv } from './env.js';
 
-export const LOOK = { power: .17, gloss: 3, patch: .8, bloom: .05, soft: .55, tint: .35, grain: 1 };      // tuned by eye beside media/ref; see tools/light
+export const LOOK = { power: .17, gloss: 3, patch: .8, bloom: .05, soft: .55, tint: .35, grain: 1, body: .35 };      // tuned by eye beside media/ref; see tools/light
 const AVG = `uniform sampler2D tV, tPrev; uniform float uK; void main(){ vec3 c = vec3(0.); for (int y = 0; y < 9; y++) for (int x = 0; x < 16; x++) c += texture(tV, (vec2(x, y) + .5) / vec2(16., 9.)).rgb; o = vec4(mix(texture(tPrev, vec2(.5)).rgb, c / 144., uK), 1.); }`;
 const V3 = () => new THREE.Vector3(), V4 = () => new THREE.Vector4(0, 0, 0, 0), V2 = (x = 0, y = 0) => new THREE.Vector2(x, y), arr = (n, f) => Array.from({ length: n }, f);
 const HANDS = [0, 2, 3, 4, 5, 6, 8, 9, 10, 12, 14, 16, 20], ease = (r, dt) => 1 - Math.exp(-r * dt);
@@ -26,7 +26,7 @@ export function createRender(ctx) {
     light: material(S.LIGHT, { ...cam, tG: null, tM: null, tGrid: null, tBg: flat, tDepth: flat, tSolid: null, uN: 0, uL: arr(8, V4), uC: arr(8, V4), uMain: V4(), uTot: V3(), uTop, uGridOn: 0, uHasBg: 0, uNS: 0, uSolidOn: 0, uS: arr(26, V4), uVI: new THREE.Matrix4(), uSolidBox: V4() }, 3),
     room: material(S.ROOM, { ...cam, tV: null, tClean: null, tLow: null, tLow2: null, tE: null, tS: null, tI: null, tG: null, tTop: null, tMir: null, tMirB: null, tAvg, uPx: V2(), uLight: 1, uGloss: 1, uPatch: 0, uGridOn: 0, uExpo: 1, uTop, uMirM: new THREE.Matrix4(), uDeskY: 0, uTot: V3(), uFoot: V4() }),
     bright: material(S.BRIGHT, { ...warp, tHolo: null, tRoom: null, uPx: V2() }), bdown: material(S.BLOOMDOWN, { tV: null, uPx: V2() }), bup: material(S.BLOOMUP, { tV: null, tB: null, uPx: V2(), uK: .7 }),
-    final: material(S.FINAL, { ...warp, tHolo: null, tRoom: null, tBloom: null, tLow2: null, tNoise: noise, tDepth: flat, tAvg, uPx: V2(), uCam: V2(), uSeed: V2(), uNoise: noiseU, uSoft: 1, uBloom: 1, uBlack: .004, uGrain: 1, uTintK: 0 }), drop: material(S.BACKDROP, { ...cam, uDeskY: -.35 }, 2),
+    final: material(S.FINAL, { ...warp, tHolo: null, tRoom: null, tBloom: null, tLow2: null, tNoise: noise, tDepth: flat, tAvg, uPx: V2(), uCam: V2(), uSeed: V2(), uNoise: noiseU, uSoft: 1, uBloom: 1, uBlack: .004, uGrain: 1, uTintK: 0, uBody: 0, tBody: null }), drop: material(S.BACKDROP, { ...cam, uDeskY: -.35 }, 2),
   };
   const bg = new THREE.Mesh(new THREE.BufferGeometry(), material(S.BG, { ...warp, tRoom: null, tDepth: flat, uJit: V2(), uNF: V2(.02, 30), uDepthOn: 0 }, 1, { vertexShader: S.BGV, depthTest: true, depthWrite: true, depthFunc: THREE.AlwaysDepth }));
   bg.geometry.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3)); bg.geometry.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 2, 0, 0, 2], 2)); bg.frustumCulled = false; bg.renderOrder = -1e6; bg.visible = false; bg.name = 'room picture'; ctx.scene.add(bg);
@@ -80,7 +80,7 @@ export function createRender(ctx) {
       const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, hs = Math.max(x1 - x0, z1 - z0) / 2; uTop.value.set(cx, cz, hs, 0); const yc = Math.max(dk, main.w > 0 ? main.y : dk + .15); topCam.fov = Math.atan(hs / FAR) * 360 / Math.PI; topCam.position.set(cx, yc + FAR, cz); topCam.near = 1; topCam.far = FAR + yc - dk + .05; topCam.lookAt(v.set(cx, yc, cz)); topCam.updateProjectionMatrix(); topCam.updateMatrixWorld(true);
       ne = 0; for (const b of bodies) b.group.traverse(find); lookFrom(topCam); scene(topCam, fix.top); gi ^= 1; const g = m.grid.uniforms; g.tV.value = fix.top.texture; g.tPrev.value = fix.grid[gi ^ 1].texture; g.uK.value = first ? 1 : ease(12, dt); draw(r, m.grid, fix.grid[gi]);
       m.dens.uniforms.tV.value = fix.top.texture; draw(r, m.dens, fix.topB[0]);
-      const s = Math.min(2, Math.max(.3, (.008 + .16 * (yLow - dk)) / (2 * hs) * 64 / 3.4)); for (let i = 0; i < 3; i++) { blur(fix.topB[0], fix.topB[1], s, 0); blur(fix.topB[1], fix.topB[0], 0, s); }      // the higher it floats, the softer its shadow
+      const s = Math.min(2, Math.max(.3, (.012 + .24 * (yLow - dk)) / (2 * hs) * 64 / 3.4)); for (let i = 0; i < 3; i++) { blur(fix.topB[0], fix.topB[1], s, 0); blur(fix.topB[1], fix.topB[0], 0, s); }      // the higher it floats, the softer its shadow
       reflect.makeScale(1, -1, 1).setPosition(0, 2 * dk, 0); mirCam.matrixWorld.multiplyMatrices(reflect, camera.matrixWorld).multiply(flipX); mirCam.matrixWorldInverse.copy(mirCam.matrixWorld).invert(); mirCam.near = camera.near; mirCam.far = camera.far; mirCam.fov = Math.atan(ty * 1.7) * 360 / Math.PI; mirCam.aspect = camera.aspect; mirCam.updateProjectionMatrix();   // wider than the picture: a reflection must not end where the picture does
      
       m.room.uniforms.uMirM.value.copy(bias).multiply(mirCam.projectionMatrix).multiply(mirCam.matrixWorldInverse); lookFrom(mirCam); scene(mirCam, T.mir); lookBack();
@@ -98,7 +98,7 @@ export function createRender(ctx) {
     { const q = m.bright.uniforms; q.tHolo.value = T.holo.texture; q.tRoom.value = T.room.texture; q.uPx.value.set(.5 / W, .5 / H); draw(r, m.bright, T.bd[0]);
       for (let i = 1; i < N; i++) { m.bdown.uniforms.tV.value = T.bd[i - 1].texture; m.bdown.uniforms.uPx.value.set(1 / T.bd[i - 1].width, 1 / T.bd[i - 1].height); draw(r, m.bdown, T.bd[i]); }
       for (let i = N - 2; i >= 0; i--) { const from = i === N - 2 ? T.bd[N - 1] : T.bu[i + 1], k = m.bup.uniforms; k.tV.value = from.texture; k.tB.value = T.bd[i].texture; k.uPx.value.set(1 / from.width, 1 / from.height); draw(r, m.bup, T.bu[i]); } }
-    { const q = m.final.uniforms; q.tHolo.value = T.holo.texture; q.tRoom.value = T.room.texture; q.tBloom.value = T.bu[0].texture; q.tLow2.value = low2; q.tDepth.value = D; q.uPx.value.set(1 / w, 1 / h); q.uCam.value.set(w, h); q.uSoft.value = look.soft * (room?.camera?.blur ?? .8); q.uBloom.value = look.bloom; q.uBlack.value = room?.camera?.black ?? .004; q.uGrain.value = 3 * look.grain; q.uTintK.value = look.tint; draw(r, m.final, null); }
+    { const q = m.final.uniforms; q.tHolo.value = T.holo.texture; q.tRoom.value = T.room.texture; q.tBloom.value = T.bu[0].texture; q.tLow2.value = low2; q.tDepth.value = D; q.uPx.value.set(1 / w, 1 / h); q.uCam.value.set(w, h); q.uSoft.value = look.soft * (room?.camera?.blur ?? .8); q.uBloom.value = look.bloom; q.uBlack.value = room?.camera?.black ?? .004; q.uGrain.value = 3 * look.grain; q.uTintK.value = look.tint; q.uBody.value = look.body; q.tBody.value = T.bu[1].texture; draw(r, m.final, null); }
     first = false;
   } };
   return api;

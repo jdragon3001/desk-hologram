@@ -133,7 +133,7 @@ def office(v):
     P = shell(-2.6, 2.4, -3.2, .6, 1.85, mat('wall', tex='beige_wall_001', size=2.2, rough=.9, sat=.5, val=1.2), mat('floor', tex='concrete_wall_003', size=2.4, rough=.6, val=.7), mat('ceil', (.82, .82, .8), .9))
     for x, y in ((-1.1, -.7), (1.0, -.7), (-1.1, -2.2), (1.0, -2.2)): box('panel', (x - .3, y - .3, 1.835), (x + .3, y + .3, 1.849), mat('panel', (.95, 1, .97), .5, emit=9)); area((x, y, 1.82), (x, y, 0), .6, 17, (.94, 1, .96), name='panel')
     model('drawer_cabinet', (-1.5, -2.93, FLOOR), math.pi, 1.6); model('steel_frame_shelves_01', (.5, -2.85, FLOOR), math.pi / 2 * 0, 1.9); model('potted_plant_02', (1.75, -2.6, FLOOR), .3, 1.1); model('wall_clock', (-.35, -3.18, .85), math.pi, .32); model('dining_chair_02', (-.6, -1.9, FLOOR), .7)
-    monitor((.42, .24), -.35, glow=(.7, .8, 1), power=.55); keyboard((.12, -.02), -.05); model('office_notepads', (-.5, .1, 0), .1, keep=(0,)); mug((-.3, .2, 0), (.08, .1, .16), 1.2); paper((-.42, -.15), .12); paper((-.38, -.12), -.06, col=(.8, .8, .72)); model('vintage_stapler', (-.2, .02, 0), .8); model('plastic_thermos', (-.75, .22, 0), .4, .24)
+    monitor((.42, .24), -.35, glow=(.7, .8, 1), power=.55); keyboard((.12, -.02), -.05); book((-.5, .12), .1, col=(.1, .2, .3)); mug((-.3, .2, 0), (.08, .1, .16), 1.2); paper((-.42, -.15), .12); paper((-.38, -.12), -.06, col=(.8, .8, .72)).location.z = .0011; model('plastic_thermos', (-.75, .22, 0), .4, .24)
     return dict(desk=(w, d), walls=P, exposure=.62, look=(0, 0))
 def red(v):
     wd = mat('varnish', tex='dark_wood', size=1.1, rough=.28, coat=.8, coatrough=.12, tint=(1.05, .86, .7), val=1.3, sat=.7); w, d = 1.7, .9; desk(w, d, wd, .04, wd)

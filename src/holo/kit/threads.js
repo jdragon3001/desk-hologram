@@ -21,11 +21,12 @@ vec3 P(int k,int id){ return texelFetch(tRest,ivec2(k,id),0).xyz + texelFetch(tO
 vec3 P0(int k,int id){ return texelFetch(tRest0,ivec2(k,id),0).xyz + texelFetch(tOff0,ivec2(k,id),0).xyz; }
 `;
 const VIEW = /* glsl */`
-uniform mat4 uPrevMVP; uniform vec2 uRes; uniform sampler2D tBack; uniform float uScene, uCover; uniform float uShutter, uBack, uDepthR, uAperture, uFocus, uMinPx, uSize;
+uniform mat4 uPrevMVP; uniform vec2 uRes; uniform sampler2D tBack; uniform float uScene, uCover, uBold; uniform float uShutter, uBack, uDepthR, uAperture, uFocus, uMinPx, uSize;
 float pxPerM(float w){ return projectionMatrix[1][1] * uRes.y * .5 * uSize / w; }
 vec2 scr(vec4 c){ return c.xy / max(c.w,1e-4) * uRes * .5; }
 float depthFade(vec4 c){ float zc = -(modelViewMatrix * vec4(0,0,0,1)).z; return mix(1., uBack, smoothstep(-uDepthR, uDepthR, (c.w - zc) / uSize)); }
 float dayAt(vec4 c){ return uScene * texture(tBack, clamp(c.xy/max(c.w,1e-4)*.5+.5, 0., 1.)).r; }   // brightness of the room behind this point, 0..1
+float boldAt(){ return uBold * uScene * texelFetch(tBack, ivec2(16,9), 0).g; }                                            // 0 in a dark room, 1 in a bright one: one eased number for the whole body
 float coc(float w){ return uAperture * abs(1./w - 1./uFocus) * uRes.y; }
 vec2 smear(vec4 c, vec3 prev){ vec4 q = uPrevMVP * vec4(prev,1); if (q.w < 1e-3) return vec2(0); vec2 v = (scr(c) - scr(q)) * uShutter; float l = length(v), m = uRes.y * .03; return l > m * 6. ? vec2(0) : v * min(1., m / max(l,1e-4)); }
 `;
@@ -54,6 +55,7 @@ export function createThreads({
   light = 1, dashLight = 1,
   glass = 0,                               // 0 = pure additive. >0: dashes bend and tint the picture behind them (call backdrop(tex) each frame)
   cover = 0,                               // >0: threads also cover what is behind them, more so where that is bright, so they still read in daylight
+  bold = 0,                                // >0: in a bright room draw fewer, thicker, deeper coloured threads and solid beads; a dark room is untouched. Needs cover
   glows = 0,                               // number of soft light balls you place with api.glow[i].set(x,y,z,power)
   back = .45, depthR = .11,                // light of the far side; metres from centre over which it falls
   shutter = .5, aperture = 0, focus = 1,   // fraction of the frame the shutter is open; lens blur
@@ -108,7 +110,7 @@ export function createThreads({
 
   const drawU = { ...shared, tRest: { value: null }, tOff: { value: null }, tRest0: { value: null }, tOff0: { value: null }, uM: { value: M }, uPrevMVP: { value: new THREE.Matrix4() }, uRes: { value: new THREE.Vector2(1, 1) },
     uShutter: { value: shutter }, uBack: { value: back }, uDepthR: { value: depthR }, uAperture: { value: aperture }, uFocus: { value: focus }, uMinPx: { value: minPx }, uSize: { value: 1 },
-    uWidth: { value: width }, uColor: { value: col(color) }, uHot: { value: col(hot) }, uTint: { value: col(tint) }, uDim: { value: col(dim) }, uRush: { value: 0 }, uLight: { value: light }, uDashLight: { value: dashLight }, uGlass: { value: glass }, uCover: { value: cover }, tBack: { value: null }, tScene: { value: null }, uScene: { value: 0 }, uGlow: { value: vec4s(Math.max(glows, 1)) }, uGlowR: { value: .02 }, uNow: { value: 0 } };
+    uWidth: { value: width }, uColor: { value: col(color) }, uHot: { value: col(hot) }, uTint: { value: col(tint) }, uDim: { value: col(dim) }, uRush: { value: 0 }, uLight: { value: light }, uDashLight: { value: dashLight }, uGlass: { value: glass }, uCover: { value: cover }, uBold: { value: bold }, tBack: { value: null }, tScene: { value: null }, uScene: { value: 0 }, uGlow: { value: vec4s(Math.max(glows, 1)) }, uGlowR: { value: .02 }, uNow: { value: 0 } };
   const blend = { glslVersion: THREE.GLSL3, transparent: true, depthWrite: false, depthTest: true, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor };
 
   const ribbonMat = new THREE.ShaderMaterial({ ...blend, uniforms: drawU, vertexShader: /* glsl */`
@@ -118,15 +120,21 @@ export function createThreads({
       vec4 R = max(texelFetch(tRest,ivec2(k,id),0), vec4(-9,-9,-9,0)), O = texelFetch(tOff,ivec2(k,id),0); vec3 p = R.xyz + O.xyz;
       vec4 c = projectionMatrix * modelViewMatrix * vec4(p,1); vec3 vC0; vC = vec3(0); vK = vec4(0); vX = vec2(0,1);
       if (R.w <= .001 && O.w <= 0. || c.w < .02) { gl_Position = vec4(2,2,2,1); return; }
+      float bd = boldAt(), keep = 1. - smoothstep(-.12, 0., fract(float(id)*.61803399) - mix(1.13,.30,bd)); if (keep <= .003) { gl_Position = vec4(2,2,2,1); return; }   // a bright room thins the hair so each one can be seen
       vec2 a = scr(projectionMatrix*modelViewMatrix*vec4(P(max(k-1,0),id),1)), b = scr(projectionMatrix*modelViewMatrix*vec4(P(min(k+1,uM-1),id),1));
       vec2 t = b - a; float l = length(t); t = l > 1e-3 ? t/l : vec2(1,0); vec2 n = vec2(-t.y,t.x);
-      float w = uWidth * mix(.7,1.3,h.z) * .5 * pxPerM(c.w), mn = uMinPx*.5, W = max(w,mn);
+      float w = uWidth * mix(.7,1.3,h.z) * .5 * pxPerM(c.w) * (1. + 1.1*bd), mn = uMinPx*.5*(1. + .35*bd), W = max(w,mn);
       float blur = abs(dot(smear(c,P0(k,id)),n))*.5 + coc(c.w), B = W + blur;
       vX = vec2(side*(B+1.), B);
       vec3 col = mix(uDim, mix(uColor, uTint, step(.72,h.w)*.6), smoothstep(.1,1.1,R.w + O.w)); col = mix(col, uHot, clamp(O.w*.7,0.,.8));
       float day = dayAt(c), near = smoothstep(.02,.06,c.w), one = min(w/B,1.);
       vC0 = col; vC = col * R.w * (w / B) * depthFade(c) * (.34 + 1.9*pow(h.y,4.)) * (1. + O.w*2.2) * near; col = mix(col, uHot, smoothstep(1.4,4.,R.w)); vC *= col/max(vC0,vec3(1e-3));
-      float al = clamp(R.w*1.5 + .35*day*step(.02,R.w),0.,1.) * min(one*1.8,1.) * mix(.65,1.,h.y) * near * uCover * day; vK = vec4(pow(col, vec3(2.4)) * .42 * day, al);
+      float al = clamp(R.w*1.5 + .35*day*step(.02,R.w),0.,1.) * min(one*1.8,1.) * mix(.65,1.,h.y) * near * uCover * day; vec3 ink = pow(col, vec3(2.4)) * .42 * day;
+      if (bd > 0.) {                                                                // deep ink on a light wall, bright thread on a dark shirt, both nearly solid
+        vec3 deep = mix(mix(vec3(.50,.012,.20), vec3(.20,.015,.42), step(.62,h.w)), vec3(.62,.05,.06), step(.9,h.w)), pale = mix(vec3(.95,.30,.66), vec3(.62,.36,.98), step(.62,h.w));
+        float knot = smoothstep(1.2,3.2,R.w), al2 = clamp(R.w*2.2,0.,1.) * min(one*2.2,1.) * mix(.6,1.,h.y) * near * uCover;
+        ink = mix(ink, mix(mix(pale, deep, smoothstep(.12,.6,day)), uHot, knot*.8), bd); al = mix(al, al2, bd); vC *= mix(1., mix(.7,.25,day), bd); }
+      vC *= keep; vK = vec4(ink, al*keep);
       c.xy += n * vX.x / uRes * 2. * c.w; gl_Position = c;
     }`, fragmentShader: /* glsl */`
     precision highp float; in vec3 vC; in vec4 vK; in vec2 vX; uniform float uLight; out vec4 o;
@@ -139,12 +147,12 @@ export function createThreads({
   let dashes = null, dashMat = null;
   if (dashLayers > 0) {
     dashMat = new THREE.ShaderMaterial({ ...blend, uniforms: drawU, vertexShader: /* glsl */`
-      precision highp int; ${HASH} ${SAMPLE} ${VIEW} uniform vec3 uColor, uHot, uTint; uniform float uNow, uRush; out float vDay; out vec3 vT; out vec3 vC; out vec2 vX; out vec4 vD; out float vG;
+      precision highp int; ${HASH} ${SAMPLE} ${VIEW} uniform vec3 uColor, uHot, uTint; uniform float uNow, uRush; out float vDay, vBold; out vec3 vT; out vec3 vC; out vec2 vX; out vec4 vD; out float vG;
       vec3 at(float u,int id,out float heat){ float x = clamp(u,0.,1.)*float(uM-1); int k = min(int(x),uM-2); float f = x-float(k); vec4 a=texelFetch(tOff,ivec2(k,id),0), b=texelFetch(tOff,ivec2(k+1,id),0); heat=mix(a.w,b.w,f); return mix(texelFetch(tRest,ivec2(k,id),0).xyz+a.xyz, texelFetch(tRest,ivec2(k+1,id),0).xyz+b.xyz, f); }
       ${shape}
       void main(){
         int layer = gl_InstanceID / ${N}, id = gl_InstanceID - layer*${N}; vec4 h = hash4(id), g = hash4(id + layer*${N} + 424242);
-        vec4 D = threadDash(id, layer, h); vC = vec3(0); vX = vec2(0); vD = vec4(1); vG = 0.; vDay = 0.; vT = vec3(1,0,0); gl_Position = vec4(2,2,2,1);
+        vec4 D = threadDash(id, layer, h); vC = vec3(0); vX = vec2(0); vD = vec4(1); vG = 0.; vDay = 0.; vBold = boldAt(); vT = vec3(1,0,0); gl_Position = vec4(2,2,2,1);
         float heat, q; vec3 p = at(D.x,id,heat); if (D.w <= .002) return;
         vec3 e = at(D.x+.012,id,q) - at(D.x-.012,id,q); float el = length(e); e = el > 1e-6 ? e/el : vec3(1,0,0); e = normalize(e + (g.zxy-.5) * .75);
         vec3 kick = normalize(g.xyz-.5) * heat*heat * .008 * (1.+sin(uNow*23.+g.w*40.)*.3); p += kick;                     // a touched dash jumps
@@ -152,7 +160,7 @@ export function createThreads({
         vec4 c = projectionMatrix*modelViewMatrix*vec4(p,1), ca = projectionMatrix*modelViewMatrix*vec4(p-e*D.y*.5,1), cb = projectionMatrix*modelViewMatrix*vec4(p+e*D.y*.5,1);
         if (min(c.w,min(ca.w,cb.w)) < .02) return;
         vec2 t = scr(cb)-scr(ca); float l = length(t); t = l > 1e-3 ? t/l : vec2(1,0); vec2 n = vec2(-t.y,t.x);
-        float r = D.z * pxPerM(c.w), R = max(r,.75), L = max(l*.5 - r, 0.);
+        float r = D.z * pxPerM(c.w) * (1. + .2*vBold), R = max(r,.75), L = max(l*.5 - r, 0.);
         float x = D.x*float(uM-1); int k = clamp(int(x+.5),0,uM-1); vec2 v = smear(c, P0(k,id)+kick + (p-kick-P(k,id)));
         float bx = abs(dot(v,t))*.5 + min(el/.024*uRush*uShutter*.5*pxPerM(c.w), R*3.), by = min(abs(dot(v,n))*.5, R*.45) + coc(c.w);
         vec2 s = vec2(position.x,position.y), ext = vec2(L+R+bx+1.5, R+by+1.5);
@@ -162,7 +170,7 @@ export function createThreads({
         vC = col * D.w * sweep * depthFade(c) * (.35 + 2.4*pow(g.z,4.)) * spark * (1.+heat*1.7) * min(r/.75,1.);
         vDay = dayAt(c); vT = vec3(t, min(D.w,1.)); c.xy += (t*vX.x + n*vX.y) / uRes * 2. * c.w; gl_Position = c;
       }`, fragmentShader: /* glsl */`
-      precision highp float; in vec3 vC; in vec2 vX; in vec4 vD; in float vG, vDay; in vec3 vT; uniform vec3 uColor; uniform vec2 uRes; uniform sampler2D tScene; uniform float uScene; uniform float uDashLight, uGlass; out vec4 o;
+      precision highp float; in vec3 vC; in vec2 vX; in vec4 vD; in float vG, vDay, vBold; in vec3 vT; uniform vec3 uColor; uniform vec2 uRes; uniform sampler2D tScene; uniform float uScene; uniform float uDashLight, uGlass; out vec4 o;
       void main(){
         float L = vD.x, R = vD.y; vec2 q = vec2(max(abs(vX.x)-L,0.), vX.y); float d = length(q); float cov = 1.-smoothstep(max(R-.7,0.), R+.7, d); if (cov <= 0.) discard;
         float n = vD.w, pitch = 2.*(L+R)/n, bx = (fract((vX.x+L+R)/pitch)-.5)*pitch;                                       // beads
@@ -171,7 +179,10 @@ export function createThreads({
         float bead = mix(1., .3 + 1.1*rim + 5.*spec + .5*z*z, seen) * mix(1., 1.-.5*smoothstep(.55,1.,rr), .7);
         float a = uGlass * uScene * mix(.55,.9,vDay) * cov * vG * vT.z * (1.-.55*clamp(vD.z,0.,1.)); vec2 bend = (vT.xy*m.x + vec2(-vT.y,vT.x)*m.y) * R * (1.6*rr + .4) * seen;
         vec3 room = texture(tScene, clamp((gl_FragCoord.xy - bend*2.2)/uRes,0.,1.)).rgb, body = room * mix(vec3(1), vec3(.86,.5,.66)*(1.-.55*rim*seen), mix(.55,1.,vDay));
-        o = vec4(vC * uDashLight * cov * bead * mix(1.,1.25,vDay) + body * a, a);
+        if (vBold > 0.) {                                                           // milk glass with a dark edge: solid in daylight
+          float a2 = cov * vG * smoothstep(0.,.35,vT.z) * (1.-.4*clamp(vD.z,0.,1.)); vec3 solid = mix(vec3(.93,.34,.62), vec3(.80,.10,.40), vDay) * (.75 + .5*z*z); solid = mix(solid, mix(vec3(.55,.08,.34), vec3(.26,.01,.14), vDay), rim*seen);
+          body = mix(body, solid, vBold); a = mix(a, a2*.94, vBold); }
+        o = vec4(vC * uDashLight * cov * bead * mix(1.,1.25,vDay) * (1.-.35*vBold) + body * a, a);
       }` });
     const dg = new THREE.InstancedBufferGeometry(); dg.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); dg.setIndex([0, 1, 2, 0, 2, 3]); dg.instanceCount = N * dashLayers;
     dashes = new THREE.Mesh(dg, dashMat); dashes.frustumCulled = false; dashes.renderOrder = 11; group.add(dashes);
@@ -180,18 +191,22 @@ export function createThreads({
   let glowMesh = null, glowMat = null;
   if (glows > 0) {
     glowMat = new THREE.ShaderMaterial({ ...blend, uniforms: drawU, vertexShader: /* glsl */`
-      precision highp int; ${VIEW} uniform vec4 uGlow[${glows}]; uniform float uGlowR; out vec2 vX; out float vP;
-      void main(){ vec4 g = uGlow[gl_InstanceID], c = modelViewMatrix * vec4(g.xyz,1); vX = position.xy; vP = g.w; if (g.w <= .001) { gl_Position = vec4(2,2,2,1); return; }
+      precision highp int; ${VIEW} uniform vec4 uGlow[${glows}]; uniform float uGlowR; out vec2 vX; out float vP, vBold;
+      void main(){ vec4 g = uGlow[gl_InstanceID], c = modelViewMatrix * vec4(g.xyz,1); vX = position.xy; vP = g.w; vBold = boldAt(); if (g.w <= .001) { gl_Position = vec4(2,2,2,1); return; }
         c.xy += position.xy * uGlowR * 4. * uSize * (.7+.3*min(g.w,2.)); c.z += .02*uSize; gl_Position = projectionMatrix * c; }`, fragmentShader: /* glsl */`
-      precision highp float; in vec2 vX; in float vP; uniform vec3 uColor, uHot; out vec4 o;
-      void main(){ float r = length(vX)*4.; if (r > 4.) discard; float e = smoothstep(4.,1.5,r), core = exp(-r*r*7.), halo = .055/(r*r+.16)*e*e; o = vec4((uHot*core*.9 + uColor*halo) * vP, 0.); }` });
+      precision highp float; in vec2 vX; in float vP, vBold; uniform vec3 uColor, uHot; out vec4 o;
+      void main(){ float r = length(vX)*4.; if (r > 4.) discard; float e = smoothstep(4.,1.5,r), core = exp(-r*r*7.), halo = .055/(r*r+.16)*e*e; float p = min(vP,1.), ring = exp(-r*r*2.2)*.8*p*vBold, k = exp(-r*r*6.)*p*vBold, a = max(ring,k);
+        o = vec4((uHot*core*.9 + uColor*halo*(1.-.75*vBold)) * vP + mix(vec3(.85,.06,.24), uHot, k/max(a,1e-3))*a, a); }` });
     const gg = new THREE.InstancedBufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); gg.setIndex([0, 1, 2, 0, 2, 3]); gg.instanceCount = glows;
     glowMesh = new THREE.Mesh(gg, glowMat); glowMesh.frustumCulled = false; glowMesh.renderOrder = 12; group.add(glowMesh);
   }
+  const box = new THREE.Vector4(.5, .5, .2, .3), boxAt = new THREE.Vector4(); let boxW = 0;   // where the body is on the screen: centre, half size
   // A small blurred picture of how bright the room is, for daylight cover.
   const backRT = glass || cover ? [0, 1].map(() => new THREE.WebGLRenderTarget(32, 18, { type: THREE.HalfFloatType, depthBuffer: false })) : null; let bi = 0, backFresh = true;
-  const backMat = backRT && new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, vertexShader: FS_VERT, uniforms: { t: { value: null }, was: { value: null }, k: { value: 1 } }, fragmentShader: `precision highp float; uniform sampler2D t, was; uniform float k; out vec4 o;
-    void main(){ vec2 u = gl_FragCoord.xy/vec2(32.,18.); float s = 0.; for (int y=0;y<6;y++) for (int x=0;x<6;x++) s += dot(texture(t, u + (vec2(x,y)-2.5)/vec2(110.,62.)).rgb, vec3(.2126,.7152,.0722)); s /= 36.; o = vec4(mix(texture(was,u).r, smoothstep(.03,.45,s), k)); }` });
+  const backMat = backRT && new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, vertexShader: FS_VERT, uniforms: { t: { value: null }, was: { value: null }, k: { value: 1 }, box: { value: box } }, fragmentShader: `precision highp float; uniform sampler2D t, was; uniform float k; uniform vec4 box; out vec4 o;
+    void main(){ vec2 u = gl_FragCoord.xy/vec2(32.,18.); float s = 0.; for (int y=0;y<6;y++) for (int x=0;x<6;x++) s += dot(texture(t, u + (vec2(x,y)-2.5)/vec2(110.,62.)).rgb, vec3(.2126,.7152,.0722)); s /= 36.;
+      float w = 0.; for (int y=0;y<8;y++) for (int x=0;x<8;x++) w += dot(texture(t, clamp(box.xy + (vec2(x,y)-3.5)/3.5*box.zw, .01, .99)).rgb, vec3(.2126,.7152,.0722)); w /= 64.;   // the room behind the whole body
+      vec2 was0 = texelFetch(was, ivec2(gl_FragCoord.xy), 0).rg; o = vec4(mix(texture(was,u).r, smoothstep(.03,.45,s), k), mix(was0.g, smoothstep(.03,.12,w), k), 0, 1); }` });
 
   // Each camera keeps its own last matrix, so blur is right whoever renders it and however often.
   const cams = new WeakMap(), size = new THREE.Vector2(), scl = new THREE.Vector3(); let stamp = 0;
@@ -200,6 +215,7 @@ export function createThreads({
     drawU.uSize.value = scl.setFromMatrixScale(group.matrixWorld).x;
     let c = cams.get(camera); if (!c) cams.set(camera, c = { cur: new THREE.Matrix4(), prev: new THREE.Matrix4(), stamp: -9 });
     if (c.stamp !== stamp) { const gap = stamp - c.stamp; c.prev.copy(c.cur); c.cur.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(group.matrixWorld); if (gap > 1 || fresh > 0) c.prev.copy(c.cur); c.stamp = stamp; }
+    if (bold && camera.isPerspectiveCamera && drawU.uRes.value.x >= boxW) { boxW = drawU.uRes.value.x; const p = boxAt.set(0, 0, 0, 1).applyMatrix4(c.cur); if (p.w > .02) { const h = camera.projectionMatrix.elements[5] * drawU.uSize.value * depthR / p.w * .5; box.set(p.x / p.w * .5 + .5, p.y / p.w * .5 + .5, h / camera.aspect, h); } }
     drawU.uPrevMVP.value.copy(c.prev);
   }
   for (const m of [ribbons, dashes, glowMesh]) if (m) m.onBeforeRender = before;
@@ -222,7 +238,7 @@ export function createThreads({
     /** Run rest + sim. motion: { acc, vel, spin } of the body in local axes (m/s2, m/s, rad/s); all optional. */
     update(renderer, dt, motion = {}) {
       dt = Math.min(Math.max(dt, 1 / 480), 1 / 20); const old = renderer.getRenderTarget(), ac = renderer.autoClear; renderer.autoClear = false;
-      stamp++;
+      stamp++; boxW = 0;
       const zero = simU.uAcc.value; motion.acc ? zero.copy(motion.acc) : zero.set(0, 0, 0); motion.vel ? simU.uWind.value.copy(motion.vel) : simU.uWind.value.set(0, 0, 0); motion.spin ? simU.uSpin.value.copy(motion.spin) : simU.uSpin.value.set(0, 0, 0);
       drawU.tRest0.value = simU.tRest0.value = rest[ri].texture; ri ^= 1; pass(renderer, restMat, rest[ri]); drawU.tRest.value = simU.tRest.value = rest[ri].texture;
       const n = Math.max(2, Math.ceil(dt / .0084)), h = dt / n; simU.uDt.value = h; simU.uFresh.value = fresh > 0 ? 1 : 0;

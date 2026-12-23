@@ -1,8 +1,9 @@
 #!/bin/zsh
 # clip.sh <name> <clip>   one clip as a chain of short tickets: processor work in the cpu lane, network work in the quick lane.
+# RESUME=1 goes on from the stages already on disk.
 # Result: out/c7/<name>/. A solved clip is put in media/jobs and filmed with the thread creature: out/raw/solver/sheets/<name>.jpg
 cd ${0:A:h:h}; export OMP_NUM_THREADS=4 VECLIB_MAXIMUM_THREADS=4 OPENBLAS_NUM_THREADS=4; H=../../../plans/tools/heavy; n=$1; c=$2; j=../out/c7/$n; O=../out/raw/solver
-mkdir -p $j $O/sheets; rm -f $j/{memo,net,need}_*.pkl(N) $j/solve.json; : > $j/log.txt; rc=75; k=0
+mkdir -p $j $O/sheets; [[ -n $RESUME ]] || rm -f $j/{memo,net,need}_*.pkl(N); rm -f $j/solve.json; : > $j/log.txt; rc=75; k=0
 while (( rc == 75 && k++ < 4 )); do
   $H --kind cpu --mem 4 -- /usr/bin/time -l .venv/bin/python solve.py $c $j --defer > $j/out.txt 2>> $j/log.txt; rc=$?
   if (( rc == 75 )); then $H --kind quick --mem 5 -- /usr/bin/time -l .venv/bin/python learned.py $j >> $j/log.txt 2>&1 || { rc=99; break; }; fi

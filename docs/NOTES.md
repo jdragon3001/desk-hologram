@@ -30,15 +30,36 @@ Felt delay limit ~100-110 ms (haptic studies, R); sound under 30 ms feels live (
 1 thread.js + touch engine + fake room: one finger, one ball (hardest part). 2 live room + light on the desk. 3 real clips, C1-C3. 4 library, import, sound, page. 5 phone video. 6 polish loop.
 Heavy: few agents at once; the first launch had 15 here with 10 other plans and overloaded the Mac.
 
-## Phone video: which method wins so far (solver track, 2026-12-23 03:20)
-Winner so far: **hybrid**, Depth Anything 3 Large for the first guess + sub-pixel tracks + our own bundle adjustment (video/solve.py). It is the only one measured yet; the rivals (DA3 alone, VGGT-1B alone, COLMAP global mapper) are installed and scripted in video/test/bakeoff.sh but have NOT run.
-Measured, one ray-cast 1080p room with exact truth, 2.5 s, 60 degree walk round a desk (not photo-real; the Blender rooms are not there yet):
-| | value | bar |
-|---|---|---|
-| pinned points, camera swim, median / p95 / worst | 0.09 / 0.30 / 0.70 px | p95 < 1.5 |
-| point dropped on our desk plane in frame 1, then watched, median / p95 | 2.5 / 7.6 px | none set |
-| focal length error: network alone / after adjustment | -0.4 % / -0.16 % | |
-| dense depth error, median (size taken out) | 0.7 to 1.5 % | |
-| real size | 1.96 x too big in this made-up room | must be judged on real clips |
-| processor time | 52 s; wall time 8 min on the overloaded Mac, so unknown | under 5 min for 10 s |
-Small 480x270 tests with stand-in depth: tripod p95 0.6 px, pan p95 0.9 px. Real phone clips: none solved yet (queued).
+## Phone video: which method wins so far (solver track, 2026-12-23 05:10)
+Leading: **hybrid** (video/solve.py): Depth Anything 3 Large for the first guess, then sub-pixel tracks and our own bundle adjustment.
+
+**Room with exact truth.** One ray-cast 1080p clip, 2.5 s, 60 degree walk round a desk. Not photo-real. Drift in pixels at 1080p; the C7 bar is p95 under 1.5.
+| method | drift median | drift p95 | drift worst | focal error |
+|---|---|---|---|---|
+| **ours (hybrid)** | **0.09** | **0.30** | **0.70** | -0.16 % |
+| Depth Anything 3 alone | 2.3 | 4.9 | 7.3 | 0.6 % |
+| VGGT-1B alone | 2.0 | 5.7 | 13.5 | 0.32 % |
+| COLMAP global mapper | not run yet | | | |
+
+Read it with care:
+- One room, six test points. The two networks solve 20 frames of the clip and the frames between are interpolated, so part of their drift comes from that and not from the network. Ours solves all 75.
+- Our row is from the solver before the lens-bend change. It must be run again.
+
+**Real clips against the phone's own ARKit path** (Objectron). Path error is in % of the path length; size 1.0 = right metres.
+| clip | method | path error | turn error | size | focal error |
+|---|---|---|---|---|---|
+| cups-black-glossy-counter, 0.71 m | Depth Anything 3 alone | 0.63 % | 0.61 deg | 2.6 | -2.8 % |
+| | VGGT-1B alone | 1.18 % | 1.56 deg | 2.5 | -8.0 % |
+| laptop-store-room-clutter, 0.33 m | Depth Anything 3 alone | 0.88 % | 0.31 deg | 1.3 | -0.2 % |
+| | VGGT-1B alone | 1.12 % | 0.30 deg | 1.0 | -20.9 % |
+
+Ours and COLMAP are not measured on real clips yet, so nothing here says that ours wins on real footage. The networks alone have no real size of their own; ours takes it from a separate metric model.
+
+**Ours, other numbers from the same ray-cast clip**
+| | value |
+|---|---|
+| point put on our desk plane in frame 1, then watched, median / p95 | 2.5 / 7.6 px |
+| point put down with our depth map anywhere in the room, median / p95 | 3.3 / 41.8 px (weak: place holograms on the desk plane) |
+| dense depth error, median, size taken out | 0.7 to 1.5 % |
+| real size | 1.96 x too big in this made-up room; must be judged on real clips |
+| processor time | 52 s; wall time 8 min on the overloaded Mac, so speed is not known (bar: under 5 min for 10 s) |

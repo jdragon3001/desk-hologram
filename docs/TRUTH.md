@@ -36,9 +36,15 @@ MediaPipe = tools/truth/finish.py check: frames where the full hand model (video
 | Clip | Content | MediaPipe |
 |---|---|---|
 | touch/t01-poke-laptop | 6 s, daylight, right index pokes 3 times (first touch 1.021, 2.911, 4.857 s; 2.3, 3.8 and 0.8 cm deep), ball radius .085 at .48 m | 176/180, tips 4.4 px |
+| touch/t02-pass-desk | 5.2 s, office desk from above, open right hand, ball radius .08. 0-1.3 s: passes nearer the person, **below the ball's outline, never over it**. 2.2-2.6 s: behind the ball (every hand pixel over it is behind its front; palm and thumb graze it). 4.1-4.6 s: goes through it, partly in front. Two overlapping sheets show a black area: a render fault, away from hand and ball | 151/156, tips 3.9 px |
+| touch/t13-front-desk | 3 s, sunny desk from above, open right hand passes **in front of the ball** twice (over its outline 0.53-0.83 and 2.00-2.30 s, every hand pixel nearer than the ball, no contact), ball radius .075 | 78/81 frames in view, tips 9.6 px (the hand is about twice as large as in t02) |
 
 | Room | Content | planecheck (desk height from depth) |
 |---|---|---|
 | rooms/daylight-desk | sunny desk seen from above, one sun and shadow edge across the wood | median 0.01 mm, spread 1.31 mm, desk 56% of picture |
 | rooms/daylight-laptop | webcam view over the desk to sofa, shelf and plant; no person | -0.01 mm, 1.32 mm, 13% |
 | rooms/daylight-side | along the desk, wall close on the left | 0.02 mm, 1.97 mm, 21% |
+
+| Moving camera | Content | trackcheck (optical flow in the picture against the true points, frame to frame) |
+|---|---|---|
+| move/m1-arc-daylight | 90 frames, handheld arc round the sunny desk, 6 desk points visible in every frame | median 0.44 px, 95% under 1.79 px at 1920x1080 |

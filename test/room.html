@@ -9,7 +9,7 @@ const ctx = window.__app = { t: 0, dt: 1 / 60, renderer, canvas, camera: new THR
 addEventListener('error', e => ctx.errors.push(e.message)); addEventListener('unhandledrejection', e => ctx.errors.push(String(e.reason?.stack || e.reason)));
 ctx.source = await createSource(ctx); if (q.get('clip')) await ctx.source.openClip(q.get('clip'), { play: !q.has('t0') }); else if (q.get('room') !== 'fake' || q.has('cam')) await ctx.source.openCamera();
 canvas.width = ctx.source.w; canvas.height = ctx.source.h; renderer.setSize(ctx.source.w, ctx.source.h, false); renderer.setPixelRatio(1);
-const room = ctx.room = createRoom(ctx); if (q.get('hands')) ctx.hands = (await import('/src/hands/synthetic.js')).createSyntheticHands(ctx, q.get('hands'));
+const room = ctx.room = createRoom(ctx); if (q.get('hands') === 'real') { ctx.faces = { list: [] }; ctx.hands = await (await import('/src/hands/index.js')).createHands(ctx); } else if (q.get('hands')) ctx.hands = (await import('/src/hands/synthetic.js')).createSyntheticHands(ctx, q.get('hands'));
 const view = new Pass(`uniform sampler2D F, D, B, L, C; uniform int mode; uniform vec2 T, R, O; uniform float Y, desk;
   vec3 turbo(float x){ x=clamp(x,0.,1.); return clamp(vec3(.1357+x*(4.6154+x*(-42.6603+x*(132.1311+x*(-152.9424+x*59.2864)))), .0914+x*(2.1942+x*(4.8430+x*(-14.1850+x*(4.2773+x*2.8296)))), .1067+x*(12.6419+x*(-60.5820+x*(110.3628+x*(-89.9031+x*27.3482))))),0.,1.); }
   vec3 P(vec2 u, float z){ vec2 p=(u*2.-1.)*T; p=vec2(p.x*O.y-p.y*O.x,p.x*O.x+p.y*O.y); return vec3(p.x,p.y*R.y+R.x,p.y*R.x-R.y)*z; }
@@ -30,7 +30,7 @@ function draw() { const u = view.u, c = ctx.camera, ty = Math.tan(c.fov * Math.P
 ctx.draw = draw;
 function advance(dt) { ctx.t += dt; ctx.dt = dt; const s = ctx.source; ctx.frame.fresh = s.tick(ctx.t); ctx.frame.small = s.small; ctx.frame.w = s.w; ctx.frame.h = s.h; ctx.frame.liveId = s.latest?.id ?? -1; ctx.frame.id = ctx.frame.liveId; ctx.frame.tex = s.latest?.rt.texture ?? null; }
 let last = 0; function loop(now) { requestAnimationFrame(loop); const dt = last ? (now - last) / 1000 : 1 / 60; last = now; ctx.times.push(now); if (ctx.times.length > 6000) ctx.times.shift(); advance(Math.min(dt, .05)); const a = performance.now(); room.update(ctx); ctx.hands.update?.(ctx); room.compose(ctx); ctx.cpu = Math.max((ctx.cpu || 0) * .99, performance.now() - a); if (!q.has('nodraw')) draw(); }
-ctx.step = async (n = 1, dt = 1 / 30) => { for (let i = 0; i < n; i++) { if (ctx.source.kind === 'clip') await ctx.source.seek(ctx.t + dt); advance(dt); room.update(ctx); await room.settle?.(); ctx.hands.update?.(ctx); room.compose(ctx); } draw(); return ctx.t; };
+ctx.step = async (n = 1, dt = 1 / 30) => { for (let i = 0; i < n; i++) { if (ctx.source.kind === 'clip') await ctx.source.seek(ctx.t + dt); advance(dt); room.update(ctx); await room.settle?.(); ctx.hands.update?.(ctx); await ctx.hands.settle?.(); room.compose(ctx); } draw(); return ctx.t; };
 ctx.read = () => { const w = room.depthRT.width, h = room.depthRT.height, b = new Float32Array(w * h * 4); renderer.readRenderTargetPixels(room.depthRT, 0, 0, w, h, b); return { w, h, b }; };
 if (!q.has('t0')) requestAnimationFrame(loop); ctx.booted = true;
 </script>

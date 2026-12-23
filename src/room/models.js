@@ -32,17 +32,29 @@ export async function run(m, src, w, h, { fov, flip = false, pad = 'grey' } = {}
   if (m.out === 'focal') { out.fov = 2 * Math.atan(ih / 2 / (await get(r.f_px))[0]) * 180 / Math.PI; return out; }
   if (m.out === 'points') { const p = await get(r.points), nn = await get(r.normal), mk = await get(r.mask), s = (await get(r.metric_scale))[0], [, oh, ow] = r.points.dims, kx = ow / W, ky = oh / H, X0 = Math.round(x0 * kx), Y0 = Math.round(y0 * ky), w2 = Math.round(iw * kx), h2 = Math.round(ih * ky);
     const q = new Float32Array(w2 * h2 * 3), nm = new Float32Array(w2 * h2 * 3); for (let y = 0; y < h2; y++) for (let x = 0; x < w2; x++) { const a = ((y + Y0) * ow + (flip ? ow - 1 - x - X0 : x + X0)) * 3, b = (y * w2 + x) * 3, e = flip ? -1 : 1; q[b] = p[a] * e; q[b + 1] = p[a + 1]; q[b + 2] = p[a + 2]; nm[b] = nn[a] * e; nm[b + 1] = nn[a + 1]; nm[b + 2] = nn[a + 2]; }
-    const c = recover(q, w2, h2); out.fov = c.fov; out.w = w2; out.h = h2; out.d = new Float32Array(w2 * h2); for (let i = 0; i < w2 * h2; i++) out.d[i] = Math.max(.05, (q[i * 3 + 2] + c.shift) * s); out.scale = s; out.shift = c.shift; out.err = c.err; out.normal = nm; return out; }
+    out.w = w2; out.h = h2; out.d = new Float32Array(w2 * h2); out.scale = s;
+    out.solve = known => { const c = recover(q, w2, h2, known); for (let i = 0; i < w2 * h2; i++) out.d[i] = Math.max(.05, (q[i * 3 + 2] + c.shift) * s); out.fov = c.fov; out.shift = c.shift; out.err = c.err; return out; }; out.solve(fov); out.normal = nm; return out; }
   const o = r.depth_meters ?? r.predicted_depth, D = await get(o), oh = o.dims.at(-2), ow = o.dims.at(-1), kx = ow / W, ky = oh / H, X0 = Math.round(x0 * kx), Y0 = Math.round(y0 * ky), w2 = Math.round(iw * kx), h2 = Math.round(ih * ky), d = new Float32Array(w2 * h2);
   for (let y = 0; y < h2; y++) for (let x = 0; x < w2; x++) d[y * w2 + x] = D[(y + Y0) * ow + (flip ? ow - 1 - x - X0 : x + X0)];
   if (r.intrinsics) out.fov = 2 * Math.atan(H / 2 / (await get(r.intrinsics))[4]) * 180 / Math.PI; out.d = d; out.w = w2; out.h = h2; for (const v of Object.values(r)) v.dispose?.(); return out;
 }
 // MoGe points are right up to a shift along z: find shift and focal so that every point falls on its own pixel (centre of the picture = optical axis).
-export function recover(q, w, h) {
+// known: the vertical field of view, when it is already known; then only the shift is searched.
+export function recover(q, w, h, known) {
   const X = [], Y = [], Z = [], U = [], V = []; for (let y = 3; y < h; y += 7) for (let x = 3; x < w; x += 7) { const i = (y * w + x) * 3; if (!Number.isFinite(q[i + 2])) continue; X.push(q[i]); Y.push(q[i + 1]); Z.push(q[i + 2]); U.push((x + .5) / w * 2 - 1); V.push(((y + .5) / h * 2 - 1) * h / w); }
   const zs = [...Z].sort((a, b) => a - b), z0 = zs[zs.length * .02 | 0], med = zs[zs.length >> 1], n = X.length;
-  const at = s => { let a = 0, b = 0; for (let i = 0; i < n; i++) { const k = 1 / Math.max(1e-3, Z[i] + s), x = X[i] * k, y = Y[i] * k; a += x * U[i] + y * V[i]; b += x * x + y * y; } const f = a / b; let e = 0; for (let i = 0; i < n; i++) { const k = f / Math.max(1e-3, Z[i] + s); e += Math.min(.02, (X[i] * k - U[i]) ** 2 + (Y[i] * k - V[i]) ** 2); } return [e / n, f]; };
+  const at = s => { let a = 0, b = 0; for (let i = 0; i < n; i++) { const k = 1 / Math.max(1e-3, Z[i] + s), x = X[i] * k, y = Y[i] * k; a += x * U[i] + y * V[i]; b += x * x + y * y; } const f = known ? h / w / Math.tan(known * Math.PI / 360) : a / b; let e = 0; for (let i = 0; i < n; i++) { const k = f / Math.max(1e-3, Z[i] + s); e += Math.min(.02, (X[i] * k - U[i]) ** 2 + (Y[i] * k - V[i]) ** 2); } return [e / n, f]; };
   let lo = -z0 + .02 * med, hi = 4 * med, best = 0, be = 1e9; for (let i = 0; i <= 60; i++) { const s = lo + (hi - lo) * (i / 60) ** 2, e = at(s)[0]; if (e < be) { be = e; best = i; } }
   let a = lo + (hi - lo) * (Math.max(0, best - 1) / 60) ** 2, b = lo + (hi - lo) * (Math.min(60, best + 1) / 60) ** 2; for (let i = 0; i < 40; i++) { const c = a + (b - a) * .382, d = a + (b - a) * .618; if (at(c)[0] < at(d)[0]) b = d; else a = c; }
   const s = (a + b) / 2, [err, f] = at(s); return { shift: s, fov: 2 * Math.atan(h / w / f) * 180 / Math.PI, err: Math.sqrt(err) };
+}
+// The field of view from three looks: the whole picture (maps: runs already made), the middle cut out in 4:3, and a wide picture squeezed to 4:3. One look is
+// 5-25% off and each errs its own way; the mean was best on 10 real photos (research/room-depth.md). lens = { m, w }: what is believed already
+// (log of tan(half), weight 1/sigma^2). Returns { fov, m } (m: this picture's own reading).
+export const SIGMA = .12;
+export async function readFov(m, maps, src, w, h, lens, quick) {
+  const a = w / h, ch = a > 4 / 3 ? h : w * .75, cw = ch * 4 / 3, c = new OffscreenCanvas(640, 480), x = c.getContext('2d'), T = Math.PI / 360, L = v => Math.log(Math.tan(v * T)), seen = [maps.reduce((p, q) => p + L(q.fov), 0) / maps.length]; x.imageSmoothingQuality = 'high';
+  if (!quick) { x.drawImage(src, (w - cw) / 2, (h - ch) / 2, cw, ch, 0, 0, 640, 480); seen.push(L((await run(m, c, 640, 480)).fov) + Math.log(h / ch)); }
+  if (!quick && a > 1.4 && a < 2) { x.drawImage(src, 0, 0, 640, 480); seen.push(L((await run(m, c, 640, 480)).fov)); }
+  const own = seen.reduce((p, q) => p + q, 0) / seen.length, k = 1 / SIGMA ** 2, B = lens?.w ? lens : { m: 0, w: 0 }; return { fov: Math.atan(Math.exp((own * k + B.m * B.w) / (k + B.w))) / T, m: own };
 }

@@ -63,11 +63,11 @@ export function createLive(ctx, room, q) {
   w0.onmessage = ({ data: m }) => {
     if (m.type === 'loaded') { loaded = true; im.stats.load = m.ms; im.stats.gpu = m.gpu; }
     else if (m.type === 'state') { room.state = m.state; room.progress = Math.max(m.state === 'moved' ? 0 : room.progress, m.progress); if (m.state === 'moved') { live = false; } ctx.bus?.emit('room-state', room); }
-    else if (m.type === 'room') learned(m);
+    else if (m.type === 'room') { if (!m.early) lensSeen(m.lens); learned(m); }
     else if (m.type === 'heal') { colour(m.rgb, m.w, m.h); if (m.hf) { if (!dirty) { if (oldD?.image.width !== m.w || oldD?.image.height !== m.h) { oldD?.dispose(); oldD = depthTexture(m.w, m.h); } oldD.image.data.set(room.bgDepthTex.image.data); oldD.needsUpdate = true; partial = true; } room.bg = m.d; putFlipped(room.bgDepthTex, m.d, m.w, m.h); room.hf = hfOf(m.hf); dirty = 1; } }
     else if (m.type === 'live') { if (!guide || guide.image.width !== m.mw || guide.image.height !== m.mh) { guide?.dispose(); guide = new THREE.DataTexture(new Uint8Array(m.mw * m.mh * 4), m.mw, m.mh); guide.minFilter = guide.magFilter = THREE.NearestFilter; }
       if (room.depthTex.image.width !== m.mw || room.depthTex.image.height !== m.mh) { room.depthTex.dispose(); room.depthTex = depthTexture(m.mw, m.mh); }
-      putFlipped(room.depthTex, m.z, m.mw, m.mh); putFlipped(guide, m.rgba, m.mw, m.mh, 4); room.live = m.z; state.u.gain.value.fromArray(m.gain); live = true; im.stats.ms = m.ms; im.stats.any = m.any; im.stats.liveId = m.id; }
+      putFlipped(room.depthTex, m.z, m.mw, m.mh); putFlipped(guide, m.rgba, m.mw, m.mh, 4); room.live = m.z; state.u.gain.value.fromArray(m.gain); live = true; im.stats.ms = m.ms; im.stats.any = m.any; im.stats.out = m.out; im.stats.liveId = m.id; }
     else if (m.type === 'done') { busy = 0; if (m.quiet) { live = false; state.u.gain.value.fromArray(m.gain); } im.stats.worker = m.ms; im.stats.changed = m.changed; const f = waiters; waiters = []; f.forEach(a => a()); }
     else if (m.type === 'error') { console.error('room worker:', m.error); ctx.errors?.push('room: ' + m.error); if (!loaded) fail(m.error); }
   };
@@ -80,9 +80,15 @@ export function createLive(ctx, room, q) {
   const onSource = () => { if (!failed) { w0.postMessage({ type: 'relearn' }); reset = 1; avgN = 0; live = false; room.state = 'learning'; room.progress = 0; } }; ctx.bus?.on?.('source-size', onSource);
   im.relearn = onSource;
   const fixed = q.has('t0');
+  // where the tracker sees slow, sure hands: picture place (from the top left) and distance along the view
+  // A webcam keeps its lens: every learning adds one reading to what is known about this camera. A webcam starts from what webcams are (about 43 degrees tall, softly); a clip starts from nothing.
+  const WEBCAM = { m: Math.log(Math.tan(21.5 * deg)), w: 1 / .2 ** 2 }, lensKey = () => src?.kind === 'camera' && src.label ? 'desk-hologram.lens.' + src.label : null;
+  const lens = () => { const k = lensKey(); if (src?.kind !== 'camera') return { m: 0, w: 0 }; let L = null; try { L = JSON.parse(localStorage.getItem(k)); } catch {} return Number.isFinite(L?.m) && L.w > 0 ? L : WEBCAM; };
+  const lensSeen = m => { const k = lensKey(); if (!k || !Number.isFinite(m)) return; const L = lens(), w = 70, W = L.w + w; try { localStorage.setItem(k, JSON.stringify({ m: (L.m * L.w + m * w) / W, w: Math.min(W, 420) })); } catch {} };
+  const p = new THREE.Vector3(), seenHands = c => { const out = []; for (const h of c.hands?.list ?? []) { if (!h.present || !(h.confidence > .6) || h.palm.vel.length() > .5) continue; for (const j of [0, 5, 9, 13, 17]) { p.copy(h.joints[j]).applyMatrix4(c.camera.matrixWorldInverse); const z = -p.z; if (!(z > .12 && z < 3)) continue; p.applyMatrix4(c.camera.projectionMatrix); out.push([(p.x + 1) / 2, (1 - p.y) / 2, z]); } } return out; };
   im.update = c => {
     const s = c.source?.latest, small = c.frame.small; if (!s || busy || failed || s.id === sent || !small?.width) return; if (!loaded && !fixed && warm++ > 0) return;
-    busy = 1; sent = s.id; const t = c.t, id = s.id; im.pending = createImageBitmap(small).then(bitmap => w0.postMessage({ type: 'frame', bitmap, id, t, exact: fixed }, [bitmap])).catch(() => { busy = 0; });
+    busy = 1; sent = s.id; const t = c.t, id = s.id, hands = seenHands(c); im.pending = createImageBitmap(small).then(bitmap => w0.postMessage({ type: 'frame', bitmap, id, t, hands, lens: room.state === 'ready' ? undefined : lens(), exact: fixed }, [bitmap])).catch(() => { busy = 0; });
   };
   im.settle = () => busy ? new Promise(ok => waiters.push(ok)) : undefined;
   im.compose = c => {

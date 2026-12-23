@@ -1,5 +1,5 @@
 // The room's eyes. Gets small camera frames; learns the empty room, then gives live metric depth that is glued to it.
-import { load, run, sizeFor } from './models.js';
+import { load, run, sizeFor, readFov } from './models.js';
 import { understand } from './learn.js';
 import { heightField } from './geometry.js';
 const LIN = Float32Array.from({ length: 256 }, (_, i) => { const c = i / 255; return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4; }), ROOT = LIN.map(Math.sqrt), clamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -18,7 +18,7 @@ const handle = async ({ data: m }) => {
     if (m.type === 'init') { cfg = m; const t = performance.now(); rich = await load(m.rich || 'moge'); fast = await load(m.fast || 'dav2', m.long);      // onnxruntime makes one session at a time
       post({ type: 'loaded', gpu: rich.gpu, ms: performance.now() - t }); }
     else if (m.type === 'relearn') { L = null; room = null; F = null; post({ type: 'state', state: 'learning', progress: 0 }); }
-    else if (m.type === 'frame') { const t = performance.now(); const px = read(m.bitmap); let r; if (!room || L) r = await learn(px, m); else r = await live(px, m); post({ type: 'done', id: m.id, ms: performance.now() - t, ...r }); }
+    else if (m.type === 'frame') { const t = performance.now(); if (m.lens) cfg.lens = m.lens; const px = read(m.bitmap); let r; if (!room || L) r = await learn(px, m); else r = await live(px, m); post({ type: 'done', id: m.id, ms: performance.now() - t, ...r }); }
   } catch (e) { post({ type: 'error', error: String(e?.stack || e) }); post({ type: 'done', id: m.id }); }
 };
 
@@ -40,12 +40,13 @@ function median(fr) {      // per pixel and channel; also how restless each pixe
 async function build(fr, quick) {
   const { rgb, sd } = quick ? { rgb: fr[0], sd: new Float32Array(w * h) } : median(fr), pic = new OffscreenCanvas(w, h); pic.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(rgb), w, h), 0, 0);
   const N = w * h, a = await run(rich, pic, w, h), maps = [a]; if (!quick) maps.push(await run(rich, pic, w, h, { flip: true }));
-  const fov = clamp(cfg.fov ?? maps.reduce((s, x) => s + (x.fov ?? 45), 0) / maps.length, 25, 85), D = new Float32Array(a.d.length); for (let i = 0; i < D.length; i++) { let s = 0; for (const x of maps) s += Math.log(Math.max(.05, x.d[i])); D[i] = Math.exp(s / maps.length); }
+  const lens = cfg.fov ? { fov: cfg.fov } : a.solve ? await readFov(rich, maps, pic, w, h, cfg.lens, quick) : {}; if (lens.fov) for (const x of maps) x.solve?.(lens.fov);
+  const fov = clamp(lens.fov ?? a.fov ?? 45, 25, 85), D = new Float32Array(a.d.length); for (let i = 0; i < D.length; i++) { let s = 0; for (const x of maps) s += Math.log(Math.max(.05, x.d[i])); D[i] = Math.exp(s / maps.length); }
   let d = sharpen(D, a.w, a.h, rgb); const col = new Float32Array(N * 3), root = new Float32Array(N * 3); for (let i = 0, j = 0, k = 0; i < N; i++, j += 4, k += 3) for (let c = 0; c < 3; c++) { col[k + c] = LIN[rgb[j + c]]; root[k + c] = ROOT[rgb[j + c]]; }
   const restless = new Uint8Array(N); let rs = 0; const usual = med(sd.filter((_, i) => i % 13 === 0)), lim = Math.max(22, usual * 3.2); if (!quick) for (let i = 0; i < N; i++) if (sd[i] > lim) { restless[i] = 1; rs++; }      // restless = far more than this camera's grain
   const tol = new Float32Array(N); for (let i = 0; i < N; i++) { const v = rgb[i * 4 + 1], q = Math.max(1, Math.min(sd[i], lim) / 2), e = (ROOT[Math.min(255, Math.round(v + q))] - ROOT[Math.max(0, Math.round(v - q))]) / 2; tol[i] = .0016 + 3 * (2.6 * e) ** 2; }     // squared colour distance that is still only grain
   const u = understand(d, w, h, fov, { col, skip: rs > .6 * N ? null : restless });
-  return { ...u, d, rgb: new Uint8ClampedArray(rgb), root, col, restless, tol, camera: quick ? null : grain(fr, sd, col), stats: { rich: rich.id, scale: a.scale, restless: rs / N } };
+  return { ...u, d, rgb: new Uint8ClampedArray(rgb), root, col, restless, tol, camera: quick ? null : grain(fr, sd, col), lens: lens.m, stats: { rich: rich.id, scale: a.scale, restless: rs / N } };
 }
 // model map -> picture size; every pixel takes the depth of the side (near or far) its colour belongs to, never a mix of both
 function sharpen(D, mw, mh, rgb) {
@@ -69,7 +70,7 @@ function grain(fr, sd, col) {      // sigma^2 = a + b*L in linear light at pictu
 }
 function send(r, early) {
   const hf = heightField(r.d, r.k, r.desk ? r.desk.y : -.4), d = r.d.slice(), rgb = r.rgb.slice();
-  post({ type: 'room', early, gen: ++gen, w, h, fov: r.fov, pitch: r.pitch, roll: r.roll, desk: r.desk, walls: r.walls, spot: r.spot, light: r.light, camera: r.camera, stats: r.stats, d, rgb, hf: { g: hf.g, n: hf.n, cell: hf.cell, half: hf.half } }, [d.buffer, rgb.buffer, hf.g.buffer]);
+  post({ type: 'room', lens: r.lens, early, gen: ++gen, w, h, fov: r.fov, pitch: r.pitch, roll: r.roll, desk: r.desk, walls: r.walls, spot: r.spot, light: r.light, camera: r.camera, stats: r.stats, d, rgb, hf: { g: hf.g, n: hf.n, cell: hf.cell, half: hf.half } }, [d.buffer, rgb.buffer, hf.g.buffer]);
 }
 
 // ---------------------------------------------------------------- live
@@ -104,14 +105,18 @@ async function live(px, m) {
   const full = (mw / gw) * (mh / gh) / 4; let R = new Float32Array(gw * gh); for (let i = 0; i < R.length; i++) R[i] = sw[i] ? sr[i] / sw[i] : 0; const R0 = R.slice(), keep = sw.map(a => clamp(a / full * 1.5, 0, 1));
   for (let it = 0; it < 60; it++) { const Q = new Float32Array(R.length); for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) { const i = y * gw + x; let s = 0, k = 0; if (x) { s += R[i - 1]; k++; } if (x < gw - 1) { s += R[i + 1]; k++; } if (y) { s += R[i - gw]; k++; } if (y < gh - 1) { s += R[i + gw]; k++; } Q[i] = keep[i] * R0[i] + (1 - keep[i]) * s / k; } R = Q; }
   // ---- in front of the room? near + changed (or clearly near and joined to something that changed)
-  const near = new Uint8Array(n), lz = new Float32Array(n); for (let y = 0, i = 0; y < mh; y++) { const fy = clamp((y + .5) * gh / mh - .5, 0, gh - 1.001), y0 = fy | 0, ty = fy - y0; for (let x = 0; x < mw; x++, i++) { const fx = clamp((x + .5) * gw / mw - .5, 0, gw - 1.001), x0 = fx | 0, tx = fx - x0, q = y0 * gw + x0, e = (R[q] * (1 - tx) + R[q + 1] * tx) * (1 - ty) + (R[q + gw] * (1 - tx) + R[q + gw + 1] * tx) * ty, d = raw[i] * Math.exp(e), k = d / bd[i]; lz[i] = d; near[i] = k < (on[i] ? .975 : .95) ? (k < .86 ? 2 : 1) : k > 1.09 ? 3 : 0; } }
+  const near = new Uint8Array(n), lz = new Float32Array(n); for (let y = 0, i = 0; y < mh; y++) { const fy = clamp((y + .5) * gh / mh - .5, 0, gh - 1.001), y0 = fy | 0, ty = fy - y0; for (let x = 0; x < mw; x++, i++) { const fx = clamp((x + .5) * gw / mw - .5, 0, gw - 1.001), x0 = fx | 0, tx = fx - x0, q = y0 * gw + x0, e = (R[q] * (1 - tx) + R[q + 1] * tx) * (1 - ty) + (R[q + gw] * (1 - tx) + R[q + gw + 1] * tx) * ty; lz[i] = raw[i] * Math.exp(e); } }
+  // how far things stand out from the room is the model's weakest number: a tracked hand, whose size is known, sets that scale for everything in front
+  const rate = []; let edge = 0; for (const p of m.hands || []) { edge = Math.max(edge, 1.05 / p[2]); const x = p[0] * mw | 0, y = p[1] * mh | 0, v = [], b = []; for (let q = -2; q <= 2; q++) for (let k = -2; k <= 2; k++) { const X = x + k, Y = y + q, i = Y * mw + X; if (X >= 0 && Y >= 0 && X < mw && Y < mh && ch[i]) { v.push(lz[i]); b.push(bd[i]); } } if (v.length < 9) continue; const Z = 1 / med(v), B = 1 / med(b), T = 1 / p[2]; if (Z > B * 1.04 && T > B * 1.08) rate.push(Math.log(clamp((T - B) / (Z - B), .4, 5))); }
+  if (edge) F.edge = edge; if (rate.length > 1) F.out = F.out === undefined ? med(rate) : F.out + (med(rate) - F.out) * .15; const out = Math.exp(F.out ?? 0);
+  for (let i = 0; i < n; i++) { const b = 1 / bd[i], e = 1 / lz[i] - b; if (e > 0 && out !== 1) lz[i] = 1 / (out < 1 ? b + e * out : Math.max(b + e, Math.min(b + e * out, edge || F.edge || 1e9))); const k = lz[i] / bd[i]; near[i] = k < (on[i] ? .975 : .95) ? (k < .86 ? 2 : 1) : k > 1.09 ? 3 : 0; }
   const now = new Uint8Array(n), stack = []; for (let i = 0; i < n; i++) if (ch[i] && near[i]) { now[i] = 1; if (near[i] < 3) stack.push(i); }      // 3 = something left and the place behind it shows: live depth at once, learned a second later
   let guard = n; while (stack.length && guard-- > 0) { const i = stack.pop(), x = i % mw, t = [x ? i - 1 : -1, x < mw - 1 ? i + 1 : -1, i - mw, i + mw]; for (const j of t) if (j >= 0 && j < n && !now[j] && near[j] === 2 && Math.abs(lz[j] - lz[i]) < .06 * lz[i]) { now[j] = 1; stack.push(j); } }
   // small specks out, then smooth in time
   let any = 0; const cov = new Uint8ClampedArray(n * 4), send = new Float32Array(n);
   for (let y = 0, i = 0; y < mh; y++) for (let x = 0; x < mw; x++, i++) { let s = 0, k = 0; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const X = x + a, Y = y + b; if (X < 0 || Y < 0 || X >= mw || Y >= mh) continue; k++; s += now[Y * mw + X]; } const f = s / k; let o = f > .5 || (now[i] && f > .3); if (o) { const p = z[i]; z[i] = p > 0 && Math.abs(lz[i] - p) < .05 * p ? p + (lz[i] - p) * .4 : lz[i]; any++; } else z[i] = 0; on[i] = o ? 1 : 0; send[i] = o ? z[i] : bd[i]; const j = i * 4; cov[j] = clamp(cur[i * 3] * 255, 0, 255); cov[j + 1] = clamp(cur[i * 3 + 1] * 255, 0, 255); cov[j + 2] = clamp(cur[i * 3 + 2] * 255, 0, 255); cov[j + 3] = o ? (f > .99 ? 255 : 128) : 0; }
   F.any = any > .0004 * n; const healed = heal(ch, near, lz, dt);
-  const T3 = performance.now(); post({ type: 'live', id: m.id, mw, mh, z: send, rgba: cov, gain: [...G], any: any / n, ab, ms: [T1 - T0, T2 - T1, T3 - T2] }, [send.buffer, cov.buffer]);
+  const T3 = performance.now(); post({ type: 'live', id: m.id, out, mw, mh, z: send, rgba: cov, gain: [...G], any: any / n, ab, ms: [T1 - T0, T2 - T1, T3 - T2] }, [send.buffer, cov.buffer]);
   return { changed: changed / n, healed };
 }
 
