@@ -8,6 +8,7 @@ export const COMMON = /* glsl */`
 precision highp float; precision highp sampler2D;
 #define sat(x) clamp(x, 0., 1.)
 const float PI = 3.14159265;
+vec4 ok4(vec4 c){ uvec4 b = floatBitsToUint(c) & 0x7f800000u; return any(equal(b, uvec4(0x7f800000u))) ? vec4(0.) : c; }   // a broken pixel counts as nothing
 float luma(vec3 c){ return dot(c, vec3(.2126, .7152, .0722)); }
 `;
 export function material(frag, uniforms = {}, outs = 1, extra = {}) {

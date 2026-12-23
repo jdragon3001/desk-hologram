@@ -13,12 +13,12 @@ const fromObject = root => {
   root.traverse(o => { if (!o.isMesh || !o.geometry?.attributes?.position) return; const g = o.geometry, many = Array.isArray(o.material), ms = many ? o.material : [o.material], gs = many && g.groups.length ? g.groups : [{ start: 0, count: Infinity, materialIndex: 0 }]; for (const q of gs) out.push({ name: o.name, g, start: q.start, count: q.count, m: o.matrixWorld.clone(), mat: matOf(ms[q.materialIndex] ?? ms[0]) }); });
   return out;
 };
-function mtl(t) { const mats = {}; let cur; for (const ln of t.split(/\r?\n/)) { const [a, ...v] = ln.trim().split(/\s+/); if (a === 'newmtl') cur = mats[v.join(' ')] = { color: [.72, .72, .74], metal: 0, rough: .55, opacity: 1 }; else if (!cur) continue; else if (a === 'Kd') cur.color = v.slice(0, 3).map(x => Math.pow(+x, 2.2)); else if (a === 'd') cur.opacity = +v[0]; else if (a === 'Ns') cur.rough = Math.sqrt(2 / (Math.max(0, +v[0]) + 2)); else if (a === 'map_Kd') cur.map = v.at(-1); } return mats; }
+function mtl(t) { const mats = {}; let cur; for (const ln of t.split(/\r?\n/)) { const [a, ...v] = ln.replace(/(^|\s)#.*$/, '').trim().split(/\s+/); if (a === 'newmtl') cur = mats[v.join(' ')] = { color: [.72, .72, .74], metal: 0, rough: .55, opacity: 1 }; else if (!cur) continue; else if (a === 'Kd') cur.color = v.slice(0, 3).map(x => Math.pow(+x, 2.2)); else if (a === 'd') cur.opacity = +v[0]; else if (a === 'Ns') cur.rough = Math.sqrt(2 / (Math.max(0, +v[0]) + 2)); else if (a === 'map_Kd') cur.map = v.at(-1); } return mats; }
 async function read(name, ext, files) {
   const buf = files[name];
   if (ext === 'stl') { const { STLLoader } = await import('three/addons/loaders/STLLoader.js'), g = new STLLoader().parse(buf); return { up: 'z', unit: 'mm', list: one(name, g, { ...matOf(), vc: !!g.attributes.color }) }; }
   if (ext === 'obj') {
-    const { OBJLoader } = await import('three/addons/loaders/OBJLoader.js'), t = text(buf), want = /^mtllib\s+(.+)$/m.exec(t)?.[1]?.trim(), k = Object.keys(files).find(f => f === want || f.endsWith('/' + want)) ?? Object.keys(files).find(f => /\.mtl$/i.test(f)), mats = k ? mtl(text(files[k])) : {}, out = [];
+    const { OBJLoader } = await import('three/addons/loaders/OBJLoader.js'), t = text(buf).replace(/[ \t]#.*$/gm, ''), want = /^mtllib\s+(.+)$/m.exec(t)?.[1]?.trim(), k = Object.keys(files).find(f => f === want || f.endsWith('/' + want)) ?? Object.keys(files).find(f => /\.mtl$/i.test(f)), mats = k ? mtl(text(files[k])) : {}, out = [];
     new OBJLoader().parse(t).traverse(o => { if (!o.isMesh) return; const ms = Array.isArray(o.material) ? o.material : [o.material], gs = o.geometry.groups.length ? o.geometry.groups : [{ start: 0, count: Infinity, materialIndex: 0 }]; for (const q of gs) out.push({ name: o.name, g: o.geometry, start: q.start, count: q.count, m: new THREE.Matrix4(), mat: { ...matOf(), ...(mats[(ms[q.materialIndex] ?? ms[0])?.name] ?? {}), vc: !!o.geometry.attributes.color } }); });
     return { up: 'y', list: out };
   }
@@ -29,7 +29,7 @@ async function read(name, ext, files) {
     if (!r.success || !r.meshes.length) throw fail('This CAD file has no solid shapes in it.');
     return { up: 'z', unit: 'mm', list: r.meshes.flatMap(m => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(m.attributes.position.array, 3)); g.setIndex(Array.from(m.index.array)); return one(m.name, g, { color: m.color ? m.color.map(x => Math.pow(x, 2.2)) : [.6, .62, .66], metal: .55, rough: .38, opacity: 1 }); }) };
   }
-  if (ext === '3mf') { await dom(); const { ThreeMFLoader } = await import('three/addons/loaders/3MFLoader.js'); return { up: 'z', unit: 'mm', list: fromObject(new ThreeMFLoader().parse(buf)) }; }
+  if (ext === '3mf') { await dom(); const { ThreeMFLoader } = await import('three/addons/loaders/3MFLoader.js'); const P = self.DOMParser; self.DOMParser = class extends P { parseFromString(t, k) { return super.parseFromString(t.replace(/<(\/?)\w+:/g, '<$1'), k); } }; try { return { up: 'z', unit: 'mm', list: fromObject(new ThreeMFLoader().parse(buf)) }; } finally { self.DOMParser = P; } }
   if (ext === 'dae') { await dom(); const { ColladaLoader } = await import('three/addons/loaders/ColladaLoader.js'); return { up: 'y', list: fromObject(new ColladaLoader().parse(text(buf), '').scene) }; }
   if (/^usd[zac]?$/.test(ext)) { const { USDLoader } = await import('three/addons/loaders/USDLoader.js'); return { up: 'y', list: fromObject(new USDLoader().parse(buf)) }; }
   throw fail(`Files of type .${ext} are not supported.`);

@@ -10,10 +10,18 @@ def exr(p):
 def rgb(p): c = exr(p); return c['RGB'] if 'RGB' in c else next(v for k, v in c.items() if k.endswith('RGB') or v.ndim == 3)[..., :3]
 def srgb(x): x = np.clip(x, 0, 1); return np.where(x <= .0031308, x * 12.92, 1.055 * x ** (1 / 2.4) - .055)
 def shoulder(x): return np.where(x < .7, x, .7 + .3 * (1 - np.exp(-(np.maximum(x, .7) - .7) / .3)))
+BANK = {}
+def grain(shape, rng):
+    """Unit grain, slightly blotchy as a webcam's own cleaning leaves it: one big field, a new place and flip each frame."""
+    h, w = shape[:2]
+    if (h, w) not in BANK:
+        r = np.random.default_rng(7); n = r.standard_normal((h + 512, w + 512, 3), np.float32); m = cv2.GaussianBlur(n, (0, 0), .7); n = .55 * n + .45 * m / m.std(); BANK[h, w] = n / n.std()
+    y, x = rng.integers(0, 512, 2); n = BANK[h, w][y:y + h, x:x + w]; n = n[::-1] if rng.random() < .5 else n; n = n[:, ::-1] if rng.random() < .5 else n; return n if rng.random() < .5 else -n
+LUT = (srgb(shoulder(np.linspace(0, 4, 65536))) * 255).astype(np.float32)
 def webcam(lin, exposure, rng, a=2e-6, b=1.2e-4, blur=.55, black=.002):
-    """Lens softness, then shot + read noise in linear light, slightly blotchy as a webcam's own cleaning leaves it."""
-    x = np.maximum(lin, 0) * exposure; x = cv2.GaussianBlur(x.astype(np.float32), (0, 0), blur) if blur else x; n = rng.normal(size=x.shape).astype(np.float32); m = cv2.GaussianBlur(n, (0, 0), .7); n = .55 * n + .45 * m / m.std(); n /= n.std()
-    return srgb(shoulder(np.maximum(x + n * np.sqrt(a + b * np.minimum(x, 1.5)), 0) * (1 - black) + black))
+    """Lens softness, then shot and read noise in linear light, then the display curve; 8 bit with dither."""
+    x = np.maximum(lin, 0).astype(np.float32) * np.float32(exposure); x = cv2.GaussianBlur(x, (0, 0), blur) if blur else x; x = x + grain(x.shape, rng) * np.sqrt(np.float32(a) + np.float32(b) * np.minimum(x, 1.5)); x = np.maximum(x, 0) * (1 - black) + black
+    y = LUT[(np.minimum(x, 4) * (65535 / 4)).astype(np.uint16)]; d = grain(x.shape, rng)[..., :1]; return np.clip(y + .5 + .3 * d, 0, 255).astype(np.uint8)
 def encoder(path, w, h, fps, crf=15): return subprocess.Popen(['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{w}x{h}', '-r', str(fps), '-i', '-', '-c:v', 'libx264', '-crf', str(crf), '-preset', 'medium', '-g', '15', '-pix_fmt', 'yuv420p', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'iec61966-2-1', '-vf', 'scale=out_color_matrix=bt709:out_range=tv', '-color_range', 'tv', '-movflags', '+faststart', path], stdin=subprocess.PIPE)
 def depth_mask(p):
     c = exr(p); z = next(v for k, v in c.items() if 'Depth' in k or k.endswith('.Z')); i = next(v for k, v in c.items() if 'Material Index' in k or 'IndexMA' in k); z = z[..., 0] if z.ndim == 3 else z; i = i[..., 0] if i.ndim == 3 else i
@@ -27,7 +35,7 @@ def join(plate, x):
 def touch(name):
     d = f'{RAW}/{name}'; J = json.load(open(d + '/truth.json')); n = J['frames']; o = f'{PUB}/touch/{name}'; os.makedirs(o, exist_ok=True); noise = dict(a=2e-6, b=1.2e-4, blur=.55, black=.002); rng = np.random.default_rng(1)
     enc = encoder(o + '/clip.part.mp4', 1280, 720, J['fps']); plate = rgb(d + '/plate.exr').astype(np.float32)
-    for f in range(n): enc.stdin.write((webcam(join(plate, rgb(f'{d}/b/{f:04d}.exr').astype(np.float32)), J['exposure'], rng, **noise) * 255 + rng.uniform(0, 1, (720, 1280, 1))).clip(0, 255).astype(np.uint8).tobytes())
+    for f in range(n): enc.stdin.write(webcam(join(plate, rgb(f'{d}/b/{f:04d}.exr').astype(np.float32)), J['exposure'], rng, **noise).tobytes())
     enc.stdin.close(); assert enc.wait() == 0; os.replace(o + '/clip.part.mp4', o + '/clip.mp4')
     with open(o + '/depth.bin', 'wb') as Z, open(o + '/mask.bin', 'wb') as K:
         for f in range(0, n, J['depth'].get('every', 1)): z, k = depth_mask(f'{d}/t/{f:04d}.exr'); Z.write(z.tobytes()); K.write(k.tobytes())
@@ -38,8 +46,8 @@ def save_exr(p, x):
 def png(p, lin, e): cv2.imwrite(p, cv2.cvtColor((srgb(shoulder(np.maximum(lin, 0) * e)) * 255 + .5).astype(np.uint8), cv2.COLOR_RGB2BGR))
 def rooms(name):
     d = f'{RAW}/rooms/{name}'; J = json.load(open(d + '/truth.json')); o = f'{PUB}/rooms/{name}'; os.makedirs(o, exist_ok=True); x = rgb(d + '/b.exr'); z, _ = depth_mask(d + '/t.exr'); z.tofile(o + '/depth.bin'); save_exr(o + '/linear.exr', x); png(o + '/picture.png', x, J['exposure'])
-    noise = dict(a=2e-6, b=1.2e-4, blur=.55, black=.002); rng = np.random.default_rng(1); enc = encoder(o + '/clip.part.mp4', 1280, 720, 30)       # the still as a webcam would send it: 4 s of living grain
-    for f in range(120): enc.stdin.write((webcam(x, J['exposure'], rng, **noise) * 255 + rng.uniform(0, 1, (720, 1280, 1))).clip(0, 255).astype(np.uint8).tobytes())
+    noise = dict(a=2e-6, b=1.2e-4, blur=.55, black=.002); rng = np.random.default_rng(1); enc = encoder(o + '/clip.part.mp4', 1280, 720, 30)       # the still as a webcam would send it: 3 s of living grain
+    for f in range(90): enc.stdin.write(webcam(x, J['exposure'], rng, **noise).tobytes())
     enc.stdin.close(); assert enc.wait() == 0; os.replace(o + '/clip.part.mp4', o + '/clip.mp4'); J.update(noise=noise, clip='clip.mp4', picture='picture.png', linear='linear.exr', depth=dict(file='depth.bin', w=1280, h=720, type='uint16', unit='mm')); json.dump(J, open(o + '/truth.json', 'w')); print('published', name)
 BALL = (1, .35, .56)
 def light(name):
@@ -52,7 +60,7 @@ def light(name):
     J['ball'].update(color=BALL, radiance=round(L, 4), intensity=round(L * np.pi * .01, 5), note='on = off + unit * radiance * color, exactly: light only adds. intensity = radiance * pi * r^2'); J['files'] = '{empty|hand}-{off|on|unit}.exr linear, -{off|on}.png display, -depth.bin uint16 mm 1280x720, -mask.bin uint8, -albedo.png sRGB'; json.dump(J, open(o + '/truth.json', 'w')); print('published', name)
 def move(name):
     d = f'{RAW}/{name}'; J = json.load(open(d + '/truth.json')); o = f'{PUB}/move/{name}'; os.makedirs(o, exist_ok=True); noise = dict(a=1e-6, b=6e-5, blur=.6, black=.002); rng = np.random.default_rng(1); enc = encoder(o + '/clip.part.mp4', 1920, 1080, 30, 17)
-    for f in range(J['frames']): enc.stdin.write((webcam(cv2.resize(rgb(f'{d}/b/{f:04d}.exr').astype(np.float32), (1920, 1080), interpolation=cv2.INTER_CUBIC), J['exposure'], rng, **noise) * 255 + rng.uniform(0, 1, (1080, 1920, 1))).clip(0, 255).astype(np.uint8).tobytes())
+    for f in range(J['frames']): enc.stdin.write(webcam(cv2.resize(rgb(f'{d}/b/{f:04d}.exr').astype(np.float32), (1920, 1080), interpolation=cv2.INTER_CUBIC), J['exposure'], rng, **noise).tobytes())
     enc.stdin.close(); assert enc.wait() == 0; os.replace(o + '/clip.part.mp4', o + '/clip.mp4')
     with open(o + '/depth.bin', 'wb') as Z:
         for f in range(0, J['frames'], 10): Z.write(depth_mask(f'{d}/t/{f:04d}.exr')[0].tobytes())

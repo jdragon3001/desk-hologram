@@ -1,7 +1,7 @@
 // Opens every file of media/corpus in the real app and writes a picture and a line for each. node tools/bring/c11.mjs <part> <parts>
 import { chromium } from 'playwright-core'; import { spawn } from 'node:child_process'; import fs from 'node:fs';
 const [part, parts, only] = [+(process.argv[2] ?? 0), +(process.argv[3] ?? 1), process.argv[4]], port = 5144 + part % 5, out = 'out/raw/c11'; fs.mkdirSync(out, { recursive: true });
-const list = JSON.parse(fs.readFileSync('media/corpus/list.json')).filter((x, i) => only ? x.file.includes(only) : i % parts === part), srv = spawn(process.execPath, ['server.mjs', String(port)], { stdio: 'ignore' }), res = []; let b;
+const list = JSON.parse(fs.readFileSync('media/corpus/list.json')).filter((x, i) => only ? only.split(",").some(o => x.file.includes(o)) : i % parts === part), srv = spawn(process.execPath, ['server.mjs', String(port)], { stdio: 'ignore' }), res = []; let b;
 try {
   b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal'] }); const p = await b.newPage({ viewport: { width: 960, height: 540 } }); let log = []; p.on('console', m => { if (m.type() !== 'log') log.push(m.text().slice(0, 300)); }); p.on('pageerror', e => log.push('pageerror ' + e.message)); await new Promise(r => setTimeout(r, 500));
   await (await import('../port.mjs')).serverUp(port, p); await p.goto(`http://localhost:${port}/?t0=1&shot=1&room=fake&hands=none&holo=earth&clip=/media/test/stage.mp4`); await p.waitForFunction('window.__app?.booted', null, { timeout: 90000 }); await p.evaluate(() => __app.step(4));

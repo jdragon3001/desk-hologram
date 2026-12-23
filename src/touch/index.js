@@ -27,6 +27,8 @@ function frameOf(h, out) { // the palm as a rotation
 }
 const pointing = (c, was) => was ? c[1] < .4 && c[3] - c[1] > .2 : c[1] < .3 && c[2] + c[3] > 1.1 && c[3] - c[1] > .33;
 
+const typing = s => s.stays && s.work > .4;       // a finger straight for a moment while the hand stays at the keys is not pointing
+
 export function createTouch(ctx) {
   const hands = new Map(), bodies = new Map(), F = FEEL;
   const emit = (type, body, e) => { const o = { type, body, t: ctx.t, ...e }; T.count[type] = (T.count[type] ?? 0) + 1; ctx.bus.emit('touch', o); };
@@ -51,7 +53,7 @@ export function createTouch(ctx) {
     s.work = clamp(s.work + ((atDesk || rests) && !s.point ? dt / .25 : -dt / (s.point ? (s.stays ? .9 : .12) : .45))); s.lift = y != null ? low - y : 1;
     // carrying something: closed for a while without holding a hologram
     s.carry = !s.holding && !s.point && (h.grip > .5 || h.pinch.strength > .85) ? Math.min(.6, s.carry + dt) : Math.max(0, s.carry - dt * 2.5);
-    s.intent = s.point ? 1 : 1 - Math.max(s.work, s.carry > .25 ? .85 : 0);
+    s.intent = s.point && !typing(s) ? 1 : 1 - Math.max(s.work, s.carry > .25 ? .85 : 0);
     // how far it drifted in the last third of a second: steadier than speed
     s.trail.push({ t, p: P.pos.clone() }); while (s.trail.length > 2 && t - s.trail[0].t > .3) s.trail.shift(); s.drift = s.trail[0].p.distanceTo(P.pos) / Math.max(.1, t - s.trail[0].t);
     return s;
@@ -78,7 +80,7 @@ export function createTouch(ctx) {
         T.hand = h; T.r = r; b.copy(v).sub(B.vel); a.copy(j).sub(B.pos); const L = a.length() || 1e-6, into = -b.dot(a) / L, speed = b.length();
         // did it cross the ball between two frames?
         if (!T.on && T.age && speed > .8) { c.copy(j).sub(T.last); const l2 = c.lengthSq(); if (l2 > 1e-6 && l2 < .06) { const k = clamp(d.copy(B.pos).sub(T.last).dot(c) / l2); g = Math.min(g, gap(B, d.copy(T.last).addScaledVector(c, k).clone(), r)); } }
-        const intent = f === 5 ? s.intent : Math.max(s.intent, s.point && f === 1 ? 1 : 0), ahead = g - clamp(into, 0, 1.4) * F.lead * intent;
+        const intent = f === 5 ? s.intent : Math.max(s.intent, s.point && f === 1 && !typing(s) ? 1 : 0), ahead = g - clamp(into, 0, 1.4) * F.lead * intent;
         const was = T.on; T.on = was ? g < F.off : ahead < (intent > .5 ? F.on : -.012);     // a busy hand must really be in it
         T.justBegan = T.on && !was; T.justEnded = was && !T.on; if (T.justEnded) T.out = t; if (T.justBegan) { T.age = 0; T.began = t; T.swept = 0; T.told = false; T.into = into; T.radial = into / Math.max(speed, .02); T.fresh = t - T.out > .09; }
         T.age += dt; T.depth = -g; T.speed = speed; T.intent = intent; T.near = smooth(1 - Math.max(0, g) / F.hover) * (T.on ? 1 : .25 + .75 * intent);

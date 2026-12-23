@@ -20,13 +20,13 @@ void main(){
 }`;
 
 export const DOWN = /* glsl */`uniform sampler2D tV; uniform vec2 uPx; void main(){ vec3 c = vec3(0.);
-  for (int y = 0; y < 2; y++) for (int x = 0; x < 2; x++) c += texture(tV, vUv + (vec2(x, y) - .5) * 2. * uPx).rgb; o = vec4(c * .25, 1.); }`;
+  for (int y = 0; y < 2; y++) for (int x = 0; x < 2; x++) c += ok4(texture(tV, vUv + (vec2(x, y) - .5) * 2. * uPx)).rgb; o = vec4(c * .25, 1.); }`;
 
 // Gaussian along uDir (uv per texel step), sigma in steps
-export const BLUR = /* glsl */`uniform sampler2D tV; uniform vec2 uDir; void main(){ vec4 c = texture(tV, vUv) * .1964826;
-  c += (texture(tV, vUv + uDir * 1.411765) + texture(tV, vUv - uDir * 1.411765)) * .2969069;
-  c += (texture(tV, vUv + uDir * 3.294118) + texture(tV, vUv - uDir * 3.294118)) * .0944704;
-  c += (texture(tV, vUv + uDir * 5.176471) + texture(tV, vUv - uDir * 5.176471)) * .0103814; o = c; }`;
+export const BLUR = /* glsl */`uniform sampler2D tV; uniform vec2 uDir; void main(){ vec4 c = ok4(texture(tV, vUv)) * .1964826;
+  c += (ok4(texture(tV, vUv + uDir * 1.411765)) + ok4(texture(tV, vUv - uDir * 1.411765))) * .2969069;
+  c += (ok4(texture(tV, vUv + uDir * 3.294118)) + ok4(texture(tV, vUv - uDir * 3.294118))) * .0944704;
+  c += (ok4(texture(tV, vUv + uDir * 5.176471)) + ok4(texture(tV, vUv - uDir * 5.176471))) * .0103814; o = c; }`;
 
 // Surfaces of the room at half size. o: world normal, depth. o1: desk, foreground (hand or person), hand, live depth
 export const GBUF = CAM + /* glsl */`
@@ -51,7 +51,7 @@ void main(){
 
 // The hologram seen from above, boiled down to 8x8 small lamps, eased over ~100 ms
 export const GRID = /* glsl */`uniform sampler2D tV, tPrev; uniform float uK; void main(){ vec3 c = vec3(0.); vec2 b = floor(vUv * 8.) / 8.;
-  for (int y = 0; y < 8; y++) for (int x = 0; x < 8; x++) c += min(texture(tV, b + (vec2(x, y) * 2. + 1.) / 128.).rgb, vec3(8.)); vec4 p = texture(tPrev, vUv); o = vec4(mix(p.rgb, c / 64., uK), 1.); }`;
+  for (int y = 0; y < 8; y++) for (int x = 0; x < 8; x++) c += min(ok4(texture(tV, b + (vec2(x, y) * 2. + 1.) / 128.)).rgb, vec3(8.)); vec4 p = texture(tPrev, vUv); o = vec4(mix(p.rgb, c / 64., uK), 1.); }`;
 
 // What the added light does at each surface point (half size).
 // o: diffuse light E/pi, a: how much of the lamp is visible.  o1: shine, a: contact shadow of solid things.  o2: lamp direction on screen xy, desk, hand
@@ -133,7 +133,7 @@ void main(){ float dk; vec2 u = warp(vUv, dk); float z = uDepthOn > .5 ? max(tex
 
 // Only what the hologram added, for bloom
 export const BRIGHT = WARP + /* glsl */`uniform sampler2D tHolo, tRoom; uniform vec2 uPx; void main(){ float dk; vec3 c = vec3(0.); float w = 1e-5;
-  for (int y = 0; y < 2; y++) for (int x = 0; x < 2; x++) { vec2 u = vUv + (vec2(x, y) - .5) * 2. * uPx; vec3 d = clamp(texture(tHolo, u).rgb - texture(tRoom, warp(u, dk)).rgb * (1. - dk), 0., 12.); float k = 1. / (1. + luma(d)); c += d * k; w += k; } o = vec4(c / w, 1.); }`;
+  for (int y = 0; y < 2; y++) for (int x = 0; x < 2; x++) { vec2 u = vUv + (vec2(x, y) - .5) * 2. * uPx; vec3 d = clamp(ok4(texture(tHolo, u)).rgb - texture(tRoom, warp(u, dk)).rgb * (1. - dk), 0., 12.); float k = 1. / (1. + luma(d)); c += d * k; w += k; } o = vec4(c / w, 1.); }`;
 export const BLOOMDOWN = /* glsl */`uniform sampler2D tV; uniform vec2 uPx; void main(){ vec3 c = texture(tV, vUv).rgb * .25; for (int i = 0; i < 4; i++) c += texture(tV, vUv + vec2(i % 2 == 0 ? 1. : -1., i < 2 ? 1. : -1.) * uPx * 1.2).rgb * .1875; o = vec4(c, 1.); }`;
 export const BLOOMUP = /* glsl */`uniform sampler2D tV, tB; uniform vec2 uPx; uniform float uK; void main(){ vec3 c = texture(tV, vUv).rgb * .25; for (int i = 0; i < 4; i++) { vec2 d = i < 2 ? vec2(i * 2 - 1, 0) : vec2(0, i * 2 - 5); c += texture(tV, vUv + d * uPx * 1.5).rgb * .125; vec2 e = vec2(i % 2 == 0 ? 1. : -1., i < 2 ? 1. : -1.); c += texture(tV, vUv + e * uPx * 1.1).rgb * .0625; } o = vec4(texture(tB, vUv).rgb + c * uK, 1.); }`;
 
@@ -147,7 +147,7 @@ vec3 cubic(sampler2D t, vec2 uv){ vec2 s = vec2(textureSize(t, 0)), p = uv * s, 
   vec3 r = texture(t, vec2(b.x, a.y)).rgb * w12.x * w0.y + texture(t, vec2(a.x, b.y)).rgb * w0.x * w12.y + texture(t, b).rgb * w12.x * w12.y + texture(t, vec2(d.x, b.y)).rgb * w3.x * w12.y + texture(t, vec2(b.x, d.y)).rgb * w12.x * w3.y; return max(r / (w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y), 0.); }
 void main(){
   float dk, dq, hm = texture(tDepth, vUv).g, soft = uSoft + 1.5 * (1. - abs(2. * hm - 1.)); vec3 D = vec3(0.);      // a finger's outline is never razor sharp in a webcam
-  for (int i = 0; i < 5; i++) { vec2 e = i == 0 ? vec2(0.) : vec2(i % 2 == 0 ? 1. : -1., i < 3 ? 1. : -1.) * (i < 3 ? vec2(1., .42) : vec2(.42, 1.)); vec2 u = vUv + e * soft * uPx; D += (texture(tHolo, u).rgb - texture(tRoom, warp(u, dq)).rgb * (1. - dq)) * (i == 0 ? .28 : .18); }
+  for (int i = 0; i < 5; i++) { vec2 e = i == 0 ? vec2(0.) : vec2(i % 2 == 0 ? 1. : -1., i < 3 ? 1. : -1.) * (i < 3 ? vec2(1., .42) : vec2(.42, 1.)); vec2 u = vUv + e * soft * uPx; D += (ok4(texture(tHolo, u)).rgb - texture(tRoom, warp(u, dq)).rgb * (1. - dq)) * (i == 0 ? .28 : .18); }
   vec2 wu = warp(vUv, dk); vec3 B = cubic(tRoom, wu) * (1. - dk), pos = max(D, 0.), neg = min(D, 0.);
   vec3 here = mix(uRoomA.rgb, texture(tLow2, vUv).rgb, .5), tint = here / max(luma(here), 1e-3); pos *= mix(vec3(1.), clamp(tint, .4, 2.2), uTintK);      // the room colours the hologram
   pos += texture(tBloom, vUv).rgb * uBloom;

@@ -52,6 +52,7 @@ if __name__ == '__main__':
         for q in tr: truth[q].append(o[q])
     print(name, 'reach %.2f twist %.0f bend %.0f' % (h.reach, math.degrees(h.twist), h.bend), 'pinch gap mm', getattr(h, 'pinch_gap', 0) * 1000)
     for m in {m for o in h.meshes for m in [o]}: pass
+    if mode == 'dry': sys.exit()
     if mode == 'preview':
         C.beauty(12); S.render.resolution_percentage = 40; S.view_settings.view_transform = 'Standard'; S.view_settings.exposure = math.log2(info['exposure']); i = S.render.image_settings; i.file_format = 'PNG'; i.color_depth = '8'
         ball = None

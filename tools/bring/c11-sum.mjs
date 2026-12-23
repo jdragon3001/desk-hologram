@@ -1,0 +1,2 @@
+import fs from 'node:fs'; const r = [0, 1, 2].flatMap(i => JSON.parse(fs.readFileSync(`out/raw/c11/part${i}.json`))), g = r.filter(x => x.right).length, L = r.filter(x => x.expect === 'load'), big = r.find(x => /two_million/.test(x.file));
+console.log(`${g} of ${r.length} as expected; ${L.filter(x => x.right).length} of ${L.length} that should load did; ${JSON.stringify(big)?.slice(0, 200)}`); for (const x of r.filter(x => !x.right)) console.log('BAD', x.file, x.expect, x.message ?? ''); process.exit(r.length >= 59 && L.filter(x => x.right).length >= 54 ? 0 : 1);

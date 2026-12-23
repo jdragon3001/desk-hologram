@@ -2,7 +2,7 @@
 // Recording: a real hand mesh in photographed rooms, with true joints and the raw answers of the app's own tracker.
 import fs from 'node:fs'; import path from 'node:path'; import * as THREE from 'three';
 import { run, world } from './try.mjs'; import { playback, blender } from './replay.mjs';
-const what = process.argv[2], root = path.resolve(import.meta.dirname, '../..'), src = process.argv[3] ?? path.join(root, 'out/raw/hands/hands'), v = process.argv.includes('--v');
+const what = process.argv[2], root = path.resolve(import.meta.dirname, '../..'), src = process.argv.slice(3).find(x => !x.startsWith('--')) ?? path.join(root, 'out/raw/hands/hands'), v = process.argv.includes('--v');
 const LAT = +(process.env.LATENCY ?? .05);            // camera frame -> on screen, seconds. Measured in the app: see research/touch-feel.md
 const pct = (a, b) => (100 * a / b).toFixed(1) + '%', q = (a, p) => { a = a.slice().sort((x, y) => x - y); return a[Math.min(a.length - 1, a.length * p | 0)]; };
 const load = () => { if (!fs.existsSync(src)) { console.log(`no recording at ${src}: run tools/hands/record.sh`); process.exit(1); } const dir = fs.statSync(src).isDirectory(), L = (dir ? fs.readdirSync(src).filter(n => n.endsWith('.json')).sort().map(n => path.join(src, n)) : [src]).map(n => JSON.parse(fs.readFileSync(n))), f = { ...L[0], tries: L.flatMap(x => x.tries) }; f.people = blender(root); return f; };
@@ -23,13 +23,13 @@ if (what === 'c1') {
       for (const w of want) { n++; const h = got.filter(x => Math.abs(x.t - w.t) < .4).sort((x, y) => Math.abs(x.t - w.t) - Math.abs(y.t - w.t))[0]; if (!h) { miss.push(rec.script); continue; } const g = rec.gap[w.hand][h.f][1]; ts.push((h.t - w.t) * 1000); ds.push(g * 1000); if (Math.abs(h.t - w.t) <= .08 && Math.abs(g) <= .015) good++; else miss.push(`${rec.script}@${w.t.toFixed(2)} ${((h.t - w.t) * 1000).toFixed(0)}ms ${(g * 1000).toFixed(0)}mm`); } }
     console.log(`note C1 Blender people, hand size ${known ? 'learned' : 'not yet learned'}: ${good}/${n}; ms ${ts.map(x => x.toFixed(0))}; mm ${ds.map(x => x.toFixed(0))} ${miss.join(', ')}`); }
 } else if (what === 'c2') {
-  const file = load(); for (const known of [true, false]) { let good = 0, n = 0; const by = {};
+  const file = load(); for (const known of [true, false]) { let good = 0, n = 0, lost = 0; const by = {}, off = [];
     for (const rec of [...file.tries, ...file.people]) { const { ctx, hold } = await scene(rec, file, known ? rec.size : 1), H = ctx.hands, inv = ctx.camera.matrixWorldInverse, c = new THREE.Vector3(...rec.ball).applyMatrix4(inv); let last = -1;
       while (!H.done) { hold(); ctx.tick(); if (H.frame === last || H.frame < 0) continue; last = H.frame; if (rec.centre) c.set(...rec.centre[last]).applyMatrix4(inv);
         for (const h of H.truthAt[H.frame]) { const e = H.list.filter(x => x.present).sort((x, y) => x.palm.pos.distanceTo(h.palm.pos) - y.palm.pos.distanceTo(h.palm.pos))[0];
           for (const f of [4, 8, 12, 16, 20]) { a.copy(h.joints[f]).applyMatrix4(inv); const z = -a.z + c.z, k = c.z / a.z; if (Math.hypot(a.x * k - c.x, a.y * k - c.y) > rec.r || Math.abs(z) < .01) continue;   // covers the ball in the picture, and is not level with its middle
-            n++; const w = by[rec.script] ??= [0, 0]; w[1]++; if (e && e.palm.pos.distanceTo(h.palm.pos) < .3) { a.copy(e.joints[f]).applyMatrix4(inv); if ((-a.z + c.z > 0) === (z > 0)) { good++; w[0]++; } } } } } }
-    const line = `C2 hand size ${known ? 'learned' : 'not yet learned'}: ${pct(good, n)} of ${n} fingertips over the ball sorted right   ` + Object.entries(by).map(([k, x]) => `${k} ${pct(...x)}`).join(' '); known ? say(n > 500 && good / n >= .95, line) : console.log('note ' + line); }
+            n++; const w = by[rec.script] ??= [0, 0]; w[1]++; if (e && e.palm.pos.distanceTo(h.palm.pos) < .3) { a.copy(e.joints[f]).applyMatrix4(inv); const ze = -a.z + c.z; if ((ze > 0) === (z > 0)) { good++; w[0]++; } else off.push([rec.script + rec.seed, z, ze]); } else lost++; } } } }
+    const line = `C2 hand size ${known ? 'learned' : 'not yet learned'}: ${pct(good, n)} of ${n} fingertips over the ball sorted right   ` + Object.entries(by).map(([k, x]) => `${k} ${pct(...x)}`).join(' '); if (v && known) { console.log('no hand on screen', lost, ' wrong side', off.length); const g = {}; for (const [k, z, e] of off) (g[k] ??= []).push(`${(z * 100).toFixed(0)}>${(e * 100).toFixed(0)}`); for (const k in g) console.log(k, g[k].length, 'true>measured cm', g[k].slice(0, 12).join(' ')); } known ? say(n > 500 && good / n >= .95, line) : console.log('note ' + line); }
 } else if (what === 'c3') {
   for (const s of ['poke', 'hold', 'stretch', 'throw', 'callback']) { const r = await run(s, { n: 100, noise: 1, v }); say(r.ok >= 90, `C3 ${s}: ${r.ok}/100 ${r.ok < 100 ? JSON.stringify(r.why) : ''}`); }
   for (const s of ['typing', 'drinking']) { const r = await run(s, { n: 30, noise: 1, v }); say(r.ok === r.n, `C3 made-up ${s}, ${r.n} runs: ${r.n - r.ok} with a false trigger ${JSON.stringify(r.why)}`); }

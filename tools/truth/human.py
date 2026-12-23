@@ -170,7 +170,7 @@ class Human:
         n = B['names']; used = {i for f in F for i in f}; s.contact = {}
         for q in 'LR':
             cols = np.stack([W[:, [n.index(f'finger{f}-{k}.{q}') for k in (1, 2, 3)]].sum(1) for f in range(1, 6)] + [W[:, [n.index(x + '.' + q) for x in ('wrist', 'metacarpal1', 'metacarpal2', 'metacarpal3', 'metacarpal4')]].sum(1)], 1)
-            ix = np.array([i for i in np.where(cols.sum(1) > .5)[0] if i in used]); s.contact[q] = (ix, cols[ix].argmax(1))
+            ix = np.array([i for i in np.where(cols.sum(1) > .5)[0] if i in used], int); s.contact[q] = (ix, cols[ix].argmax(1))
     def mesh(s, name, P, F, UV, FT, W, mats, sub, mi=None):
         used = np.unique(np.concatenate([np.array(f) for f in F])); re = -np.ones(len(P), int); re[used] = np.arange(len(used))
         me = bpy.data.meshes.new(name); me.from_pydata(P[used].tolist(), [], [[int(re[i]) for i in f] for f in F]); uv = me.uv_layers.new(name='UVMap'); uv.data.foreach_set('uv', np.concatenate([UV[t] for t in FT]).astype(np.float32).ravel())

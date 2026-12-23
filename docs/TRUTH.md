@@ -20,7 +20,7 @@ An invisible ball is stored, never rendered.
 - Front or behind (C2): a pixel inside the ball's outline hides the ball when its depth is less than the ball's front surface there.
 - `handLength {right, left}`: wrist to middle knuckle, metres.
 
-## B. rooms/<room>-<desk|laptop|side>/ : picture.png, clip.mp4 (4 s of the same still with living grain), linear.exr, depth.bin (1280x720), truth.json with `camera.pitch`
+## B. rooms/<room>-<desk|laptop|side>/ : picture.png, clip.mp4 (3 s of the same still with living grain), linear.exr, depth.bin (1280x720), truth.json with `camera.pitch`
 
 ## C. light/<room>/ : `empty` = no person, `hand` = a hand beside the ball
 `{empty|hand}-{off|on|unit}.exr` linear, `-{off|on}.png` display, `-depth.bin`, `-mask.bin` (1280x720), `-albedo.png`. `ball {radius .1, home, color, radiance, intensity}`: 0.16 m above the desk, seen by surfaces and reflections, not by the camera, casts no shadow of its own. on = off + unit·radiance·color exactly, so any colour or power can be made from `unit`. (The flat files in light/ belong to the light track.)
@@ -32,4 +32,7 @@ An invisible ball is stored, never rendered.
 Add a clip to `CL` in tools/truth/touch.py, put its lines in out/truth/queue.txt, then `../../plans/tools/heavy --kind gpu --mem 10 -- zsh tools/truth/turn.sh`. `finish check <clip>` runs MediaPipe against the truth.
 
 ## Landed
-Nothing yet.
+MediaPipe = tools/truth/finish.py check: frames where the full hand model (video mode, 2 hands, on the published mp4) finds the hand, and the median 2D gap of its tips to the truth.
+| Clip | Content | MediaPipe |
+|---|---|---|
+| touch/t01-poke-laptop | 6 s, daylight, right index pokes 3 times (first touch 1.021, 2.911, 4.857 s; 2.3, 3.8 and 0.8 cm deep), ball radius .085 at .48 m | 176/180, tips 4.4 px |

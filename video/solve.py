@@ -127,6 +127,11 @@ def cameras(gray, small, fi, ti, xy, net, W, H, learned):
         z = np.einsum('ij,ij->i', Rk[ci, 2], X[pi]) + tk[ci, 2]; keep = inl & (z > .02); n = np.bincount(pi[keep], minlength=len(X)); keep &= n[pi] > 1; ci, uv, dep, tk_id, pi = ci[keep], uv[keep], dep[keep], tk_id[keep], pi[keep]
         u, pi = np.unique(pi, return_inverse=True); X = X[u]
         if len(u) < 50: raise Fail('The camera path could not be worked out. Most of the picture is moving, blurred or without detail. Film slowly, with still things in view.')
+    # a bent wide lens: accepted only when it explains the picture clearly better and moves the corners by more than 3 px
+    if free:
+        sig = 2 * s; A = (Rk, tk, f, 0., c, X, ci, pi, uv, dep, w_dep); o0 = ba.solve(*A, iters=8, sigma=sig, f0=fL, w_f=12.); o1 = ba.solve(*A, iters=25, sigma=sig, f0=fL, w_f=6., free_k=True)
+        m0, m1 = np.mean(np.log1p((o0[5] / sig) ** 2)), np.mean(np.log1p((o1[5] / sig) ** 2)); rc2 = (c @ c) / o1[2] ** 2; bend = o1[2] * np.sqrt(rc2) * o1[3] * rc2; note(f'lens bend {bend:.1f} px at the corners, fit {m0:.4f} -> {m1:.4f}')
+        if abs(bend) > 3 * s and m1 < .85 * m0: Rk, tk, f, k1, X, e = o1
     names = np.zeros(len(u), int); names[pi] = tk_id
     # every frame: start between the key frames, line up with the fixed points, then refine all together
     Ra, ta = interp(ks, Rk, tk, F); lut = np.full(max(ti.max(), names.max()) + 1, -1); lut[names] = np.arange(len(names)); p = lut[ti]; q = p >= 0; aci, api, auv = fi[q], p[q], xy[q]
@@ -144,7 +149,20 @@ def cameras(gray, small, fi, ti, xy, net, W, H, learned):
     for sig, it in ((1.5 * s, 6), (.7 * s, 10)):
         Ra, ta, f, k1, X, e = ba.solve(Ra, ta, f, k1, c, X, aci, api, auv, adep, w_dep, iters=it, sigma=sig, f0=fL, w_f=12., smooth=250., free_f=free); inl = e < 4 * sig; note(f'full ba sigma {sig:.1f}: inliers {inl.mean():.2f}, median {np.median(e[inl]):.2f} px, focal {f:.0f}')
         n = np.bincount(api[inl], minlength=len(X)); inl &= n[api] > 2; aci, api, auv, adep, e = aci[inl], api[inl], auv[inl], adep[inl], e[inl]; u, api = np.unique(api, return_inverse=True); X = X[u]
-    return dict(R=Ra, t=ta, f=f, X=X, ci=aci, pi=api, uv=auv, e=e, ks=ks, parallax=parallax(Ra, ta, X, aci, api), fL=fL, c=c, W=W, H=H)
+    return dict(k1=k1, R=Ra, t=ta, f=f, X=X, ci=aci, pi=api, uv=auv, e=e, ks=ks, parallax=parallax(Ra, ta, X, aci, api), fL=fL, c=c, W=W, H=H)
+
+
+def straighten(S, col, fps, out):
+    """rewrite the clip as a straight lens would have seen it, and move the tracks with it"""
+    W, H, f, k, c = S['W'], S['H'], S['f'], S['k1'], S['c']; b = np.array([[0, 0], [W / 2, 0], [0, H / 2]]) - c; g = max(1., float((1 + k * (b ** 2).sum(1) / f ** 2).max())); fo = f * g
+    y, x = np.mgrid[0:H, 0:W].astype(np.float32) + .5; x = (x - c[0]) / fo; y = (y - c[1]) / fo; q = 1 + k * (x * x + y * y); mx, my = (x * q * f + c[0] - .5).astype(np.float32), (y * q * f + c[1] - .5).astype(np.float32)
+    p = subprocess.Popen([tool('ffmpeg'), '-y', '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-s', f'{W}x{H}', '-r', f'{fps:.6f}', '-i', '-', '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '14', '-g', '12', '-bf', '0', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-movflags', '+faststart', out], stdin=subprocess.PIPE)
+    for i in range(len(col)): col[i] = cv2.remap(col[i], mx, my, cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE); p.stdin.write(col[i].tobytes())
+    p.stdin.close()
+    if p.wait(): raise RuntimeError('the straightened clip could not be written')
+    d = (S['uv'] - c) / f; u = d.copy()
+    for _ in range(20): u = d / (1 + k * (u ** 2).sum(1, keepdims=True))
+    S.update(uv=u * fo + c, f=fo, k1=0.)
 
 
 # ---------- 3 depth ----------
@@ -242,6 +260,7 @@ def main():
         import learned
         sw, sh = learned.size14(W, H); small = [cv2.resize(f, (sw, sh), interpolation=cv2.INTER_AREA)[..., ::-1].copy() for f in col]; say('camera', .27, 'Working out where the camera was'); net = learned.load('multi')
         S = cameras(gray, small, fi, ti, xy, net, W, H, learned); del gray; say('depth', .55, 'Measuring the room')
+        if S['k1']: q['lens_k1'] = round(S['k1'], 4); note('straightening the picture'); straighten(S, col, fps, out('frames.mp4')); small = [cv2.resize(f, (sw, sh), interpolation=cv2.INTER_AREA)[..., ::-1].copy() for f in col]
         s1080 = 1920 / max(W, H); per = np.bincount(S['ci'], minlength=F); rep = float(np.median(S['e']) * s1080); worst = int(per.argmin()); raw = np.bincount(fi, minlength=F); share = float(np.median(per / np.maximum(raw, 1))); q.update(reproj_px=round(rep, 3), parallax_deg=round(S['parallax'], 2), points=len(S['X']), points_per_frame=int(np.median(per)), fewest_points=int(per.min()), focal_px=round(S['f'], 1), learned_focal_px=round(S['fL'], 1))
         if rep * min(1., 2 / s1080) > 1.5: raise Fail('The room in this clip does not hold together as one still place. Too much of it moves, or the video was heavily stabilised or edited. Try the original clip from the phone.')
         if per.min() < 12: raise Fail(f'The camera loses the room near {worst / fps:.1f} seconds, where nearly everything is blurred, blank or covered. Trim that part off or film more slowly.')
