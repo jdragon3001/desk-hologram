@@ -33,7 +33,7 @@ if (what === 'c1') {
     known ? say(n > 500 && good / n >= .95 && t13 && Object.values(part).every(x => x[1] && x[0] / x[1] >= .95), line) : console.log('note ' + line);
     console.log(`     all: ${two(part)} | rendered person: ${two(person)}${t13 ? '' : ' | IN FRONT IS NOT PROVEN on the rendered person until t13-front-desk is there (t01 has no fingertip in front)'}`); }
 } else if (what === 'c3') {
-  for (const s of ['poke', 'hold', 'stretch', 'throw', 'callback']) { const sets = []; for (const seed of [1, 401, 402]) sets.push(await run(s, { n: 100, noise: 1, v, seed })); say(sets.every(r => r.ok >= 90), `C3 ${s}: ${sets.map(r => r.ok).join(', ')} of 100   (set 1 was used for tuning, 401 and 402 never) ${JSON.stringify(sets.map(r => r.why))}`); }
+  for (const s of ['poke', 'hold', 'stretch', 'throw', 'callback']) { const sets = []; for (const seed of [1, 401, 402]) sets.push(await run(s, { n: 100, noise: 1, v, seed })); say(sets.every(r => r.ok >= 90), `C3 ${s}: ${sets.map(r => r.ok).join(', ')} of 100   (set 1 was used for tuning, 401 and 402 to accept or refuse changes) ${JSON.stringify(sets.map(r => r.why))}`); }
   for (const s of ['typing', 'drinking']) { const r = await run(s, { n: 30, noise: 1, v }); say(r.ok === r.n, `C3 made-up ${s}, ${r.n} runs: ${r.n - r.ok} with a false trigger ${JSON.stringify(r.why)}`); }
   const { clips } = await import('./real.mjs'); await clips(say, v); await clips(say, v, true);
 }

@@ -76,3 +76,7 @@ Both misses are depth: read 10-28% too far, sideways 1-2 cm. Even the knuckle ro
 - No hold starts while the tracker has lost the hand (confidence under .5): those were 3 false holds on the typing film, made by an earlier looser "seen open" limit.
 - On the rendered pinch (t03) no hold ever starts. The thumb hides behind the hand, the tracker reads a fist from the first picture, and its pinch point is 2-8 cm too far away. A looser rule would let every fist at a keyboard take hold.
 - Lost and not kept: 25 mm of depth forgiven for holds, one gate for all holds (27 false holds, real holds down to 71-78 of 100), a half-shut pinch.
+
+## Last count (06:51, 23 Dec, engine 9d6941f)
+- Film typing-soda, never used before, measured once: hologram on the typing hands 20 false in 15 runs of 340 s (10 waves, 5 pokes, 5 spins, no holds); beside or above them 0 in 5 runs. Moving aside was active in this count.
+- The noise sets 401 and 402 were used to accept or refuse changes, so their 90 of 100 is not a result on unseen data.
