@@ -42,7 +42,10 @@ export function createTouch(ctx) {
     // working at the desk: palm down, fingertips on or just over it. Slow to believe, slower to forget.
     let low = 9; for (const i of TIP) low = Math.min(low, h.joints[i].y); const down = P.up < -.3 || (P.up < .25 && h.joints[9].y > low + .02);
     const atDesk = y != null ? down && low - y < .05 : down && P.up < -.6 && s.speed < .15;
-    s.work = clamp(s.work + (atDesk && !s.point ? dt / .25 : -dt / (s.point ? .12 : .45))); s.lift = y != null ? low - y : 1;
+    // a palm that has faced down in one place for a while is resting or typing, wherever the desk is thought to be
+    if (!s.post || s.holding || P.pos.distanceTo(s.post) > .06) { (s.post ??= V()).copy(P.pos); s.postAt = t; }
+    const rests = t - s.postAt > 1.3 && P.up < -.3;
+    s.work = clamp(s.work + ((atDesk || rests) && !s.point ? dt / .25 : -dt / (s.point ? .12 : .45))); s.lift = y != null ? low - y : 1;
     // carrying something: closed for a while without holding a hologram
     s.carry = !s.holding && !s.point && (h.grip > .5 || h.pinch.strength > .85) ? Math.min(.6, s.carry + dt) : Math.max(0, s.carry - dt * 2.5);
     s.intent = s.point ? 1 : 1 - Math.max(s.work, s.carry > .25 ? .85 : 0);
@@ -185,7 +188,7 @@ export function createTouch(ctx) {
           g.gone += dt; if (g.gone > (g.lastV.length() > .9 ? .09 : F.lost)) drop(B, S, g, t, true); }
         continue;
       }
-      g.gone = 0; const P = h.palm; let bad; g.rush = Math.max((g.rush ?? 0) * Math.exp(-dt / .12), s.speed);
+      g.gone = 0; const P = h.palm; let bad; g.rush = Math.max((g.rush ?? 0) * Math.exp(-dt / .3), s.speed);
       const pin = h.pinch.firm ?? h.pinch.strength, firm = g.mode === 'pinch' ? Math.max(pin, h.grip) : g.mode === 'grab' ? h.grip : 1; if (firm > .7) g.loose = 0; else if (firm < .62) g.loose ||= t;
       if (g.mode === 'pinch') { { const o = h.pinch.gap ?? 0; g.open = o < g.open ? o : g.open + (o - g.open) * Math.min(1, dt / 2.5); } bad = pin < (S.two ? .3 : F.pinchOff) && (h.pinch.gap ?? 1) > g.open + .011 && h.grip < .72 || (g.rush > .7 && pin < .58 && h.grip < .6);   // fingers opening in a fast move: a throw, do not wait
         }

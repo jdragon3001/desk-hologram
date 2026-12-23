@@ -27,6 +27,10 @@ export async function bring(ctx, input, onP = () => {}) {
     for (const f of input.files ?? [{ name: input.url.split('/').pop(), url: input.url }]) { const r = await fetch(f.url); if (!r.ok) throw E('That model could not be fetched.'); files[f.name] = await r.arrayBuffer(); }
     return open(ctx, files, input.name, onP, input);
   }
+  if (input?.photo) {
+    onP({ message: 'Making it 3D. About half a minute.', progress: .3 }); const f = input.photo, r = await fetch('/api/photo3d', { method: 'POST', body: f }); if (!r.ok) throw E((await r.json().catch(() => ({}))).error ?? 'This photo could not be turned into 3D.');
+    const n = base(f.name ?? 'Your photo'); return open(ctx, { [n + '.glb']: await r.arrayBuffer() }, n, onP);
+  }
   const list = input instanceof Blob ? [input] : [...input]; if (!list.length) throw E('No file.'); if (list.reduce((s, f) => s + f.size, 0) > 1.6e9) throw E('This is too big. Up to 1.5 GB fits.');
   onP({ message: 'Reading', progress: .08 });
   for (const f of list) { if (!f.size) throw E(`${f.name} is empty.`); if (VID.includes(ext(f.name)) || f.type?.startsWith('video/')) return finish(await screenDef(f), base(f.name), { files: { [f.name]: f } }); files[f.webkitRelativePath || f.name] = await f.arrayBuffer(); }

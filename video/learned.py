@@ -1,6 +1,7 @@
 """Depth Anything 3 on this Mac (Metal). Loads only the network, not its app, so none of its heavy extras are needed."""
 import os, sys; os.environ.setdefault('PYTORCH_ENABLE_MPS_FALLBACK', '1')
 import numpy as np, torch, cv2
+if not hasattr(torch.jit, 'script'): torch.jit.script = lambda f=None, *a, **k: f if callable(f) else (lambda g: g)      # gone from new PyTorch; plain Python does the same
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.join(HERE, 'third_party/da3/src'))
 DEV = 'mps' if torch.backends.mps.is_available() else 'cpu'
 MEAN, STD = np.array([.485, .456, .406], np.float32), np.array([.229, .224, .225], np.float32)

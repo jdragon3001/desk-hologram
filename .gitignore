@@ -10,3 +10,4 @@ __pycache__
 vendor/models/
 video/third_party/
 out/truth/
+photo3d/src/

@@ -2,7 +2,7 @@
 // fingers, wraps a palm, can be pinched and pulled by any point, and falls back into folds that are never the same twice.
 import * as THREE from 'three';
 import { damp, clamp, GLSL_NOISE } from '../kit/common.js';
-const M = 46, SZ = .235, H = SZ / (M - 1), NV = M * M;
+const M = 36, SZ = .235, H = SZ / (M - 1), NV = M * M;
 const VERT = `varying vec3 vN,vV,vT,vP; varying vec2 vU; attribute vec3 tng; void main(){ vU=uv; vP=position; vN=normalize(normalMatrix*normal); vT=normalize(normalMatrix*tng); vec4 mv=modelViewMatrix*vec4(position,1.); vV=normalize(-mv.xyz); gl_Position=projectionMatrix*mv; }`;
 const FRAG = `uniform vec3 uKey,uAmb,uDir; uniform float uGlow,uT2; varying vec3 vN,vV,vT,vP; varying vec2 vU;
 ${GLSL_NOISE}
@@ -25,7 +25,7 @@ export default {
         const w1 = Math.sin(x * 21 + T * .9) + Math.sin(z * 17 - T * .7 + 1.3), w2 = Math.sin(y * 24 + T * .6) + Math.cos(z * 19 + T * .8), w3 = Math.sin(y * 18 - T * .75) + Math.cos(x * 23 + T * .65), nn = Nn[i] * w2 + Nn[i + 1] * w1 + Nn[i + 2] * w3, f = .34 + .3 * B.energy; const wn = (wind.x - vx / dt * .0) * Nn[i] + wind.y * Nn[i + 1] + wind.z * Nn[i + 2];
         let ax = Nn[i] * nn * f - cx * 26 * slack - z * .25 + gd.x * gust, ay = Nn[i + 1] * nn * f - cy * 30 * slack - .30 - 1.1 * drape + gd.y * gust, az = Nn[i + 2] * nn * f - cz * 26 * slack + x * .25 + gd.z * gust; ax -= Nn[i] * wn * 9 + wind.x * 1.2; ay -= Nn[i + 1] * wn * 9 + wind.y * 1.2; az -= Nn[i + 2] * wn * 9 + wind.z * 1.2; const u0 = uv[k * 2] - .5, v0 = uv[k * 2 + 1] - .5; ax += (u0 * SZ * .72 - (x - cx)) * 7 * slack; az += (v0 * SZ * .72 - (z - cz)) * 7 * slack;
         P[i] = x + vx + ax * d2; P[i + 1] = y + vy + ay * d2; P[i + 2] = z + vz + az * d2; }
-      for (let it = 0; it < 5; it++) { const back = it & 1; for (let q = 0; q < NC; q++) { const c = (back ? NC - 1 - q : q) * 3, a = Cn[c] * 3, b = Cn[c + 1] * 3, s = Cn[c + 2], dx = P[b] - P[a], dy = P[b + 1] - P[a + 1], dz = P[b + 2] - P[a + 2], d = Math.sqrt(dx * dx + dy * dy + dz * dz) + 1e-9; const e = (d - RL[s]) / d * .5 * KS[s]; P[a] += dx * e; P[a + 1] += dy * e; P[a + 2] += dz * e; P[b] -= dx * e; P[b + 1] -= dy * e; P[b + 2] -= dz * e; }
+      for (let it = 0; it < 4; it++) { const back = it & 1; for (let q = 0; q < NC; q++) { const c = (back ? NC - 1 - q : q) * 3, a = Cn[c] * 3, b = Cn[c + 1] * 3, s = Cn[c + 2], dx = P[b] - P[a], dy = P[b + 1] - P[a + 1], dz = P[b + 2] - P[a + 2], d = Math.sqrt(dx * dx + dy * dy + dz * dz) + 1e-9; const e = (d - RL[s]) / d * .5 * KS[s]; P[a] += dx * e; P[a + 1] += dy * e; P[a + 2] += dz * e; P[b] -= dx * e; P[b + 1] -= dy * e; P[b + 2] -= dz * e; }
         for (const h of pinched.values()) { const i = h.k * 3; P[i] = h.p.x; P[i + 1] = h.p.y; P[i + 2] = h.p.z; } }
       for (let n = 0; n < nf; n++) { const f = F[n], r = f.r + .0035, r2 = r * r, x0 = f.x, y0 = f.y, z0 = f.z; for (let k = 0; k < NV; k++) { const i = k * 3, dx = P[i] - x0, dy = P[i + 1] - y0, dz = P[i + 2] - z0, d = dx * dx + dy * dy + dz * dz; if (d < r2) { const l = Math.sqrt(d) + 1e-6, e = (r - l) / l; P[i] += dx * e; P[i + 1] += dy * e; P[i + 2] += dz * e; Q[i] += (P[i] - Q[i] - f.vx * dt) * .55; Q[i + 1] += (P[i + 1] - Q[i + 1] - f.vy * dt) * .55; Q[i + 2] += (P[i + 2] - Q[i + 2] - f.vz * dt) * .55; } } } };
     const F = Array.from({ length: 24 }, () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, r: 0 }));
