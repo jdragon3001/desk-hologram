@@ -1,0 +1,2 @@
+html,body{margin:0;height:100%;background:#050406;overflow:hidden;color:#eee;font:14px/1.4 -apple-system,system-ui,sans-serif}
+#view{position:fixed;inset:0;width:100%;height:100%;object-fit:contain;display:block}

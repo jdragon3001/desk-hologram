@@ -1,0 +1,9 @@
+#!/bin/sh
+# Fetches the MediaPipe hand and face models into vendor/models (kept out of git).
+set -e
+cd "$(dirname "$0")/../.."; mkdir -p vendor/models
+b=https://storage.googleapis.com/mediapipe-models
+get() { [ -s "vendor/models/$1" ] || { curl -fL --retry 3 -o "vendor/models/$1.part" "$2" && mv "vendor/models/$1.part" "vendor/models/$1"; }; }
+get hand_landmarker.task   "$b/hand_landmarker/hand_landmarker/float16/latest/hand_landmarker.task"
+get face_detector.tflite   "$b/face_detector/blaze_face_short_range/float16/latest/blaze_face_short_range.tflite"
+ls -la vendor/models
