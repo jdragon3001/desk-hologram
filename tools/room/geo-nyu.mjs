@@ -1,0 +1,5 @@
+// understand() on Kinect depth of real rooms: gravity, desk, walls without any depth model. node tools/room/geo-nyu.mjs
+import fs from 'node:fs'; import { understand } from '../../src/room/learn.js';
+const f = x => { const e = x >> 10 & 31, m = x & 1023; return e ? 2 ** (e - 15) * (1 + m / 1024) : 0; }, T = 'media/truth/room/';
+for (const j of fs.readdirSync(T).filter(a => /^nyu.*json$/.test(a))) { const t = JSON.parse(fs.readFileSync(T + j)), b = fs.readFileSync(t.dep), d = Float32Array.from(new Uint16Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)), f), skip = d.map(v => v > .2 ? 0 : 1); let bad = 0; for (let i = 0; i < d.length; i++) if (skip[i]) { d[i] = 9; bad++; }
+  const r = understand(d, t.w, t.h, t.fov, { skip }); console.log(j.slice(0, 6), 'holes', (100 * bad / d.length).toFixed(0) + '%', 'pitch', (r.pitch * 57.3).toFixed(1), 'roll', (r.roll * 57.3).toFixed(1), 'score', r.score.toFixed(2), 'desk', r.desk ? `${r.desk.y.toFixed(2)} area ${r.desk.area.toFixed(2)} conf ${r.desk.confidence.toFixed(2)}` : '-', 'walls', r.walls.length, r.spot.mode, r.spot.pos.map(v => v.toFixed(2)).join()); }
