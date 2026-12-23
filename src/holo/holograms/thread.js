@@ -73,7 +73,8 @@ export default {
         const big = rnd() < .07 + .16 * excite, depth = big ? 1 : r(.15, .5) + excite * r(.1, .4); if (quiet < .6) { const h = hubs[rnd() * HUBS | 0]; pulse(Math.min(depth, 1), h.p, big ? r(.08, .3) : r(0, .08)); if (rnd() < .5 + excite) { spray(h.p, a.copy(h.p).add(b.set(r(-.4, .4), r(-.1, .5), r(-.4, .4))).normalize(), r(1, 2.2) + excite); } if (rnd() < .4) h.v.add(a.set(r(-1, 1), r(-1, 1), r(-1, 1)).multiplyScalar(1.6)); }
         pulseT = lerp(r(.5, 2.1), r(.18, .7), clamp(excite, 0, 1)); } }
       let cut = 0; for (let i = pulses.length - 1; i >= 0; i--) { const p = pulses[i], x = t - p.t; if (x < 0) continue; if (x > p.down + p.hold + p.up) { pulses.splice(i, 1); continue; } const v = x < p.down ? smooth(x / p.down) : x < p.down + p.hold ? 1 : 1 - smooth((x - p.down - p.hold) / p.up); cut = Math.max(cut, v * p.depth); }
-      const breath = Math.sin(t * .9) * .05 + quiet * Math.sin(t * 1.55) * .12, L = lockLen ?? clamp((pose?.len ?? 1) * (1 + breath) * (1 - held * .2) - cut * 1.12 * (pose?.len ?? 1) - excite * .12 - asleep * .15, 0, 1.25);
+      cut *= 1 - held * .75;                                                 // in a hand it keeps its hair: grip, throw and idle cuts would add up to bare beads
+      const breath = Math.sin(t * .9) * .05 + quiet * Math.sin(t * 1.55) * .12, L = lockLen ?? clamp((pose?.len ?? 1) * (1 + breath) * (1 - held * .06) - cut * 1.12 * (pose?.len ?? 1) - excite * .12 - asleep * .15, 0, 1.25);
       hist[hn % 64] = L; histT[hn % 64] = t; hn++;
       for (let i = 0, j = hn - 1; i < TRAIL; i++) { const want = t - i / 40; while (j > 0 && j > hn - 60 && histT[j % 64] > want) j--; const n = Math.min(j + 1, hn - 1), ta = histT[j % 64], tb = histT[n % 64]; U.uLen.value[i] = tb > ta && want >= ta ? lerp(hist[j % 64], hist[n % 64], clamp((want - ta) / (tb - ta), 0, 1)) : hist[j % 64]; }
 
@@ -83,7 +84,7 @@ export default {
       // ---- write the field
       for (let i = 0; i < HUBS; i++) { const h = hubs[i]; U.uHub.value[i].set(h.p.x, h.p.y, h.p.z, h.w * (1 - held * .3)); }
       const fl = Math.max(finger.length(), 1e-3); a.copy(finger).multiplyScalar(Math.min(1, 1.12 / fl)); U.uHub.value[5].set(a.x, a.y, a.z, fingerW > .02 ? -1.15 * fingerW : 0);
-      U.uClock.value = t; U.uSkin.value = damp(U.uSkin.value, skinTo, 1.5, dt); { const f = dt * (.26 + .5 * excite + cut * .5) * slow; U.uFlow.value += f; th.style.uRush.value = f; let top = 0; for (const h of hubs) if (Math.abs(h.w) > Math.abs(top)) top = h.w; U.uDom.value = Math.sign(top) || 1; } U.uCarry.value = clamp(.19 + .3 * excite + cut * .5 - quiet * .1, .03, .8); U.uFuzz.value = .05 + .22 * m.startled;
+      U.uClock.value = t; U.uSkin.value = damp(U.uSkin.value, skinTo, 1.5, dt); { const f = dt * (.26 + .5 * excite + cut * .5) * slow; U.uFlow.value += f; th.style.uRush.value = f; let top = 0; for (const h of hubs) if (Math.abs(h.w) > Math.abs(top)) top = h.w; U.uDom.value = Math.sign(top) || 1; } U.uCarry.value = clamp(.19 + .3 * excite + cut * .5 - quiet * .1 - held * .16, .03, .8); U.uFuzz.value = .05 + .22 * m.startled;
       U.uSquash.value = damp(U.uSquash.value, lerp(squashTo, .72, quiet), 3.2, dt); 
       if (near) pinchP.lerp(near.p, pinch < .05 ? 1 : 1 - Math.exp(-25 * dt)); pinch = damp(pinch, near ? clamp(best * .35 + touching * .65, 0, 1) * (1 - calm) : 0, near ? 12 : 3, dt); U.uPinch.value.set(pinchP.x, pinchP.y, pinchP.z, pinch);
 
@@ -111,7 +112,7 @@ export default {
       poke(x) { const p = x?.p ?? a.set(0, 0, R), s = clamp((x?.v?.length?.() ?? .3) / .6, .4, 1.3); localR(p, b); th.ripple(p, s * 1.1); kickHubs(b, .9 * s); pulse(.6 + .25 * s, b, .02, 0, .19); c.copy(b).normalize(); spray(b, c, 2 * s + .6); spray(b, a.copy(c).negate(), 1.4 * s); poseT = Math.min(poseT, .35); },
       hold() { pulse(.35, null, .1); }, release() { th.ripple(a.set(0, 0, 0), .7); stretchV += 3; },
       stretch() {}, snap() { stretchV += 5; stretchK = 1.22; th.ripple(a.copy(A).add(B).multiplyScalar(.5), .9); pulse(.9, V(), .05, .12); spray(localR(A, b), a.copy(A).normalize(), 2); spray(localR(B, b), a.copy(B).normalize(), 2); poseT = .2; },
-      throw(v) { pulse(.6, null, .15); spray(a.set(0, 0, 0), body.dirToLocal(v, V()).normalize().negate(), 3); },
+      throw(v) { pulse(.3, null, .05); spray(a.set(0, 0, 0), body.dirToLocal(v, V()).normalize().negate(), 3); },
       wave(d) { body.dirToLocal(d, a).normalize(); gust.addScaledVector(a, -1.6); pulse(.5, a.clone().negate(), .05); spray(a.clone().multiplyScalar(-.6), a, 3); },
       call() { pulse(.4, null); }, clap() { th.ripple(a.set(0, 0, 0), 1.3); pulse(1, V(), .22); for (let i = 0; i < 3; i++) { a.set(r(-1, 1), r(-1, 1), r(-1, 1)).normalize(); spray(b.copy(a).multiplyScalar(.6), a, 2.6); } },
       bounce(h) { th.ripple(a.set(0, -R * .8, 0), clamp(h, .3, 1.2)); pulse(.5, V(0, -1, 0)); stretchV -= h * 4; axis.set(0, 1, 0); }, beat(x) { if (pulses.length < 2) pulse(.35 + .4 * x, null, 0); },
