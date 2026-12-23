@@ -105,6 +105,7 @@ export function createTouch(ctx) {
   function poke(B, S, s, T, mine, into, speed, t, dt) {
     const h = s.h, f = T.finger, last = S.poked.get(s.id) ?? -9; if (f === 0 || f === 5) return;
     if (T.justEnded) T.left = t;
+    if (h.mouse) { const m = ctx.ui?.mouse; if (f === 1 && T.on && m?.down && S.click !== m.clicks) { S.click = m.clicks; S.poked.set(s.id, t); return tell(B, S, s, T, t); } }   // a click is a clear wish: one click, one poke, whatever the hand did just before
     if (T.tap && !T.told && !T.on) { // a tap has to come clearly away again; a hand about to grasp only flickers at the surface
       if (mine || s.want || t - T.left > .25 || T.left - T.began > .25 || T.deep < .008 || S.held) T.tap = false;
       else if (-T.depth > .022 && h.palm.vel.dot(a.copy(B.pos).sub(h.palm.pos).normalize()) < -.28 && t - last > F.pokeAgain && s.intent > .7 && !S.grips.length) { T.tap = false; S.poked.set(s.id, t); return tell(B, S, s, T, t); }
