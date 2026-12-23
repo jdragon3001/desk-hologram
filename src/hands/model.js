@@ -48,7 +48,7 @@ export function derive(h) {
   const di = apart(J[4], J[8], h.eye), dm = apart(J[4], J[12], h.eye) + .008, t = di <= dm ? 8 : 12, g = (Math.min(di, dm) / s - .016);
   h.pinch.strength = clamp(1 - (g - .008) / .034);
   h.pinch.pos.copy(J[4]).add(J[t]).multiplyScalar(.5);
-  h.pinch.gap = g;
+  h.pinch.gap = Math.min(J[4].distanceTo(J[8]), J[4].distanceTo(J[12]) + .008) / s - .016; h.pinch.firm = clamp(1 - (h.pinch.gap - .008) / .034);   // the plain distance: closing is judged kindly, letting go is not
 }
 
 // ---- forward kinematics for made-up hands --------------------------------------------------------

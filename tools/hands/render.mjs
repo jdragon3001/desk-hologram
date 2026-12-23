@@ -2,7 +2,7 @@
 // node tools/hands/render.mjs <out.json> [--scripts poke,pass] [--n 6] [--seed 1] [--keep 20 (save every 20th picture)] ; queues itself
 import { chromium } from 'playwright-core'; import { spawn, spawnSync } from 'node:child_process'; import fs from 'node:fs'; import path from 'node:path';
 const root = path.resolve(import.meta.dirname, '../..');
-if (!process.env.HEAVY_TICKET) process.exit(spawnSync(path.join(root, 'tools/q'), [process.execPath, ...process.argv.slice(1)], { stdio: 'inherit', env: { ...process.env, Q_SEC: '900' }, cwd: root }).status ?? 1);
+if (!process.env.HEAVY_TICKET) process.exit(spawnSync(path.join(root, 'tools/q'), [process.execPath, ...process.argv.slice(1)], { stdio: 'inherit', env: { ...process.env, Q_SEC: process.env.Q_SEC ?? '900' }, cwd: root }).status ?? 1);
 const av = process.argv.slice(2), opt = (k, d) => { const i = av.indexOf('--' + k); return i < 0 ? d : av[i + 1]; }, out = path.resolve(av[0]), n = +opt('n', 6), s0 = +opt('seed', 1), keep = +opt('keep', 0), port = 5144;
 const scripts = opt('scripts', 'poke,pass,hold,cup,stretch,throw,callback,wave,clap,spin,typing,drinking,near').split(','), srv = spawn('node', [path.join(root, 'server.mjs'), port], { stdio: 'ignore' }), b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal'] });
 try {

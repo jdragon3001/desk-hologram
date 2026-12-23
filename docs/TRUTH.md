@@ -29,7 +29,7 @@ An invisible ball is stored, never rendered.
 `path[frame] {pos, quat}`; the first camera is the origin. `points[6] {world, px[frame], visible[frame]}`: spots on the desk top with exact pixels.
 
 ## Make more
-Add a clip to `CL` in tools/truth/touch.py, put its lines in out/truth/queue.txt, then `nice -n 10 ../../plans/tools/heavy --kind gpu --mem 10 -- zsh tools/truth/batch.sh`. `finish check <clip>` runs MediaPipe against the truth.
+Add a clip to `CL` in tools/truth/touch.py, put its lines in out/truth/queue.txt, then `../../plans/tools/heavy --kind gpu --mem 10 -- zsh tools/truth/turn.sh`. `finish check <clip>` runs MediaPipe against the truth.
 
 ## Landed
 Nothing yet.

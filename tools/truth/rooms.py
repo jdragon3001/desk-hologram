@@ -163,4 +163,12 @@ def night(v):
     return dict(desk=(w, d), walls=P, exposure=1.5, look=(0, 0))
 ROOMS = dict(daylight=daylight, evening=evening, office=office, red=red, kitchen=kitchen, night=night)
 def build(name, v=0):
-    LIGHTS.clear(); i = ROOMS[name](v); i['lights'] = list(LIGHTS); i['name'] = name; return i
+    """Builds the room, or brings it back from out/truth/cache when this file has not changed since."""
+    import json
+    d = ROOT + '/out/truth/cache'; b, j = f'{d}/{name}.blend', f'{d}/{name}.json'; S = bpy.context.scene
+    if os.path.exists(j) and os.path.getmtime(j) > os.path.getmtime(os.path.abspath(__file__)):
+        with bpy.data.libraries.load(b, link=False) as (a, t): t.objects = list(a.objects)
+        for o in t.objects: S.collection.objects.link(o)
+        return json.load(open(j))
+    LIGHTS.clear(); i = ROOMS[name](v); i['lights'] = list(LIGHTS); i['name'] = name; os.makedirs(d, exist_ok=True); bpy.context.view_layer.update()
+    bpy.data.libraries.write(b, set(S.objects), path_remap='ABSOLUTE', fake_user=False); json.dump(i, open(j + '.p', 'w')); os.replace(j + '.p', j); return i

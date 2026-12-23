@@ -2,7 +2,7 @@
 // node tools/hands/noise.mjs out/raw/hands/hands.json [--size true]   true: placement knows the hand size
 import fs from 'node:fs'; import * as THREE from 'three';
 import { solveHand } from '../../src/hands/solve.js'; import { createTracks } from '../../src/hands/track.js';
-const file = JSON.parse(fs.readFileSync(process.argv[2])), known = process.argv.includes('--size'), ty = Math.tan(file.fov * Math.PI / 360), tx = ty * 16 / 9, cam = new THREE.PerspectiveCamera(60, 16 / 9); cam.rotation.x = file.pitch; cam.updateMatrixWorld(true); const inv = cam.matrixWorld.clone().invert(), v = new THREE.Vector3();
+const src = process.argv[2], L = (fs.statSync(src).isDirectory() ? fs.readdirSync(src).filter(n => n.endsWith('.json')).map(n => src + '/' + n) : [src]).map(n => JSON.parse(fs.readFileSync(n))), file = { ...L[0], tries: L.flatMap(x => x.tries) }, known = process.argv.includes('--size'), ty = Math.tan(file.fov * Math.PI / 360), tx = ty * 16 / 9, cam = new THREE.PerspectiveCamera(60, 16 / 9); cam.rotation.x = file.pitch; cam.updateMatrixWorld(true); const inv = cam.matrixWorld.clone().invert(), v = new THREE.Vector3();
 const q = (a, p) => { a = a.slice().sort((x, y) => x - y); return a.length ? a[Math.min(a.length - 1, a.length * p | 0)] : NaN; }, mm = x => (x * 1000).toFixed(1).padStart(6), rms = a => Math.sqrt(a.reduce((s, x) => s + x * x, 0) / a.length), mean = a => a.reduce((s, x) => s + x, 0) / a.length;
 const rows = {}, all = { side: [], sideStep: [], root: [], rootStep: [], rel: [], relStep: [], z: [], tip: [], tipZ: [], flipped: 0, n: 0, miss: 0, extra: 0 };
 for (const r of file.tries) {

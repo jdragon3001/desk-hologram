@@ -4,7 +4,7 @@
 import { chromium } from 'playwright-core'; import { spawn, spawnSync, execFileSync } from 'node:child_process'; import fs from 'node:fs'; import path from 'node:path';
 const root = path.resolve(import.meta.dirname, '../..'), av = process.argv.slice(2), mirror = av.includes('--mirror'), [out, ...clips] = av.filter(a => !a.startsWith('--')), port = 5144;
 const jobs = clips.map(c => { const [, file, cut, name] = c.match(/^([^@=]+)(?:@([\d.,]+))?(?:=(.+))?$/), [ss, len] = cut?.split(',') ?? []; return { file: path.resolve(file), ss, len, name: name ?? path.basename(file).replace(/\.\w+$/, '') }; });
-if (!process.env.HEAVY_TICKET) process.exit(spawnSync(path.join(root, 'tools/q'), [process.execPath, ...process.argv.slice(1)], { stdio: 'inherit', env: { ...process.env, Q_SEC: '900' } }).status ?? 1);
+if (!process.env.HEAVY_TICKET) process.exit(spawnSync(path.join(root, 'tools/q'), [process.execPath, ...process.argv.slice(1)], { stdio: 'inherit', env: { ...process.env, Q_SEC: process.env.Q_SEC ?? '900' } }).status ?? 1);
 fs.mkdirSync(out, { recursive: true }); const srv = spawn('node', [path.join(root, 'server.mjs'), port], { stdio: 'ignore' }), b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal'] });
 try {
   await new Promise(r => setTimeout(r, 1500));

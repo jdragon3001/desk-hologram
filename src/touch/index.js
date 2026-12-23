@@ -183,8 +183,8 @@ export function createTouch(ctx) {
         continue;
       }
       g.gone = 0; const P = h.palm; let bad; g.rush = Math.max((g.rush ?? 0) * Math.exp(-dt / .12), s.speed);
-      const firm = g.mode === 'pinch' ? Math.max(h.pinch.strength, h.grip) : g.mode === 'grab' ? h.grip : 1; if (firm > .7) g.loose = 0; else if (firm < .62) g.loose ||= t;
-      if (g.mode === 'pinch') { { const o = h.pinch.gap ?? 0; g.open = o < g.open ? o : g.open + (o - g.open) * Math.min(1, dt / 2.5); } bad = h.pinch.strength < (S.two ? .3 : F.pinchOff) && (h.pinch.gap ?? 1) > g.open + .011 && h.grip < .72 || (g.rush > .7 && h.pinch.strength < .58 && h.grip < .6);   // fingers opening in a fast move: a throw, do not wait
+      const pin = h.pinch.firm ?? h.pinch.strength, firm = g.mode === 'pinch' ? Math.max(pin, h.grip) : g.mode === 'grab' ? h.grip : 1; if (firm > .7) g.loose = 0; else if (firm < .62) g.loose ||= t;
+      if (g.mode === 'pinch') { { const o = h.pinch.gap ?? 0; g.open = o < g.open ? o : g.open + (o - g.open) * Math.min(1, dt / 2.5); } bad = pin < (S.two ? .3 : F.pinchOff) && (h.pinch.gap ?? 1) > g.open + .011 && h.grip < .72 || (g.rush > .7 && pin < .58 && h.grip < .6);   // fingers opening in a fast move: a throw, do not wait
         }
       else if (g.mode === 'grab') bad = h.grip < F.gripOff || (g.rush > .7 && h.grip < .5);
       else { a.copy(B.pos).sub(P.pos); bad = P.up < F.cupOff || P.vel.y < -F.cupDrop || a.length() > B.radius + .1 || h.grip > .92; }

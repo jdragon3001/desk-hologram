@@ -2,10 +2,10 @@
 // Recording: a real hand mesh in photographed rooms, with true joints and the raw answers of the app's own tracker.
 import fs from 'node:fs'; import path from 'node:path'; import * as THREE from 'three';
 import { run, world } from './try.mjs'; import { playback, blender } from './replay.mjs';
-const what = process.argv[2], root = path.resolve(import.meta.dirname, '../..'), src = process.argv[3] ?? path.join(root, 'out/raw/hands/hands.json'), v = process.argv.includes('--v');
+const what = process.argv[2], root = path.resolve(import.meta.dirname, '../..'), src = process.argv[3] ?? path.join(root, 'out/raw/hands/hands'), v = process.argv.includes('--v');
 const LAT = +(process.env.LATENCY ?? .05);            // camera frame -> on screen, seconds. Measured in the app: see research/touch-feel.md
 const pct = (a, b) => (100 * a / b).toFixed(1) + '%', q = (a, p) => { a = a.slice().sort((x, y) => x - y); return a[Math.min(a.length - 1, a.length * p | 0)]; };
-const load = () => { if (!fs.existsSync(src)) { console.log(`no recording at ${src}: run node tools/hands/render.mjs ${path.relative(root, src)}`); process.exit(1); } const f = JSON.parse(fs.readFileSync(src)); f.people = blender(root); return f; };
+const load = () => { if (!fs.existsSync(src)) { console.log(`no recording at ${src}: run tools/hands/record.sh`); process.exit(1); } const dir = fs.statSync(src).isDirectory(), L = (dir ? fs.readdirSync(src).filter(n => n.endsWith('.json')).sort().map(n => path.join(src, n)) : [src]).map(n => JSON.parse(fs.readFileSync(n))), f = { ...L[0], tries: L.flatMap(x => x.tries) }; f.people = blender(root); return f; };
 async function scene(rec, file, size) { const ctx = await world({ fps: 60, r: rec.r, home: new THREE.Vector3(...rec.ball), desk: rec.desk, seed: rec.seed, fov: rec.fov ?? file.fov, pitch: file.pitch, quat: rec.quat }); ctx.host.update(); const B = ctx.body; ctx.hands = playback(ctx, rec, file, { latency: LAT, size }); return { ctx, B, hold: () => { B.pos.set(...rec.ball); B.vel.set(0, 0, 0); } }; }
 const say = (ok, line) => { console.log((ok ? 'PASS ' : 'FAIL ') + line); process.exitCode ||= ok ? 0 : 1; };
 const a = new THREE.Vector3();

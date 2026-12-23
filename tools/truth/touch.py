@@ -1,5 +1,5 @@
-"""Touch set: blender -b --factory-startup -P tools/truth/touch.py -- <clip> <beauty|truth|preview> [spp]   (resumable: frames on disk are skipped)
-beauty: linear half EXR per frame in out/truth/<clip>/b. truth: depth + mask EXR in t, and truth.json. finish.py makes the published files."""
+"""Touch set: blender -b --factory-startup -P tools/truth/touch.py -- <clip> <all|truth|preview> [spp]   (resumable: frames on disk are skipped)
+all: truth first, then the pictures: linear half EXR per frame in out/truth/<clip>/b. truth: depth + mask EXR in t, and truth.json. finish.py makes the published files."""
 import sys, os, json, math; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import time
 import bpy, numpy as np, common as C, rooms as R, motion as M
@@ -43,7 +43,7 @@ clip('t12-typing-desk', 'night', 6, desk((-.03, .0, .20), .075, cam=(.10, -.345,
 if __name__ == '__main__':
     a = sys.argv[sys.argv.index('--') + 1:]; name, mode = a[0], a[1]; spp = int(a[2]) if len(a) > 2 else 32; c = CL[name]; v = c['view']; W, H, FPS = 1280, 720, 30; NF = round(c['sec'] * FPS); D = f'{C.ROOT}/out/truth/{name}'; os.makedirs(D, exist_ok=True)
     S = C.start(W, H, spp); info = R.build(c['room']); cam = C.camera(v['cam'], v.get('look'), v['fov'], math.radians(v.get('yaw', 0)), math.radians(v.get('pitch', 0))); bpy.context.view_layer.update(); F = C.Frame(cam)
-    h = Human('p', **c['human']); Y = rot((0, 0, 1), math.radians(v['yawp'])); mid = (h.rest['upperarm01.L']['head'] + h.rest['upperarm01.R']['head']) / 2; h.place(np.array(v['sh']) - Y @ mid, math.radians(v['yawp']))
+    close = 'desk' in name or v['r'] < .06; h = Human('p', **c['human'], sub=2 if close else 1, clothsub=1 if close else 0); Y = rot((0, 0, 1), math.radians(v['yawp'])); mid = (h.rest['upperarm01.L']['head'] + h.rest['upperarm01.R']['head']) / 2; h.place(np.array(v['sh']) - Y @ mid, math.radians(v['yawp']))
     ctr = np.array(v['c'], float); r = v['r']; to_dir = lambda d: Y @ np.array([-d[0], -d[2], d[1]]); to = lambda p: ctr + to_dir(p); s = c['script'](r); holds = s.pop('holds', []); fl = s.pop('flick', None)      # person: right=-x, up=z, forward=-y
     tr = {q: M.Track(k, h, q, NF, FPS, to, to_dir, seed=hash(name) % 1000 if 0 else sum(map(ord, name)) + ord(q)) for q, k in s.items()}
     truth = {q: [] for q in tr}; t_ = np.arange(NF + 1) / FPS
@@ -60,14 +60,6 @@ if __name__ == '__main__':
         n = int(a[4]) if len(a) > 4 else 8
         for k in range(n): f = round((k + .5) * NF / n) + 1; S.frame_set(f); S.render.filepath = f'/tmp/dh/pv/{name}_{k:02d}.png'; bpy.ops.render.render(write_still=True)
         sys.exit()
-    if mode == 'beauty':
-        C.beauty(spp, blur=c.get('blur', .4)); os.makedirs(D + '/b', exist_ok=True)
-        for f in range(NF):
-            p = f'{D}/b/{f:04d}.exr'
-            if os.path.exists(p): continue
-            C.clock()
-            S.frame_set(f + 1); S.render.filepath = p[:-4] + '.part.exr'; bpy.ops.render.render(write_still=True); os.replace(p[:-4] + '.part.exr', p)
-        open(D + '/b/ok', 'w').close(); sys.exit()
     # ---- truth
     centre = np.repeat(ctr[None], NF + 1, 0); held = np.zeros(NF + 1, bool)
     for e in holds:          # while held the ball rides with the hand
@@ -79,7 +71,7 @@ if __name__ == '__main__':
             vel = (centre[i1] - centre[i1 - 3]) / 3 if e.get('throw') else np.zeros(3)
             for i in range(i1 + 1, NF + 1): centre[i] = centre[i1] + vel * (i - i1) if e.get('throw') else centre[i1]
         e['side'] = 'both' if e['mode'] == 'two' else dict(R='right', L='left')[q]
-    body = h.body; body.modifiers['sub'].levels = 1; used = np.array(body['used']); inv = -np.ones(19158, int); inv[used] = np.arange(len(used)); gaps = {q: np.zeros((NF + 1, 6)) for q in tr}
+    body = h.body; body.modifiers['sub'].levels = 1; [setattr(o, 'hide_viewport', True) for o in bpy.data.objects if o.type == 'MESH' and o != body]; used = np.array(body['used']); inv = -np.ones(19158, int); inv[used] = np.arange(len(used)); gaps = {q: np.zeros((NF + 1, 6)) for q in tr}
     for f in range(NF + 1):
         S.frame_set(f + 1); ev = body.evaluated_get(bpy.context.evaluated_depsgraph_get()); co = np.zeros(len(ev.data.vertices) * 3, np.float32); ev.data.vertices.foreach_get('co', co); co = co.reshape(-1, 3)[:len(used)]; Mw = np.array(ev.matrix_world); co = co @ Mw[:3, :3].T + Mw[:3, 3]
         for q in tr:
@@ -99,10 +91,14 @@ if __name__ == '__main__':
         ball=dict(radius=r, home=C.rnd(F.p(ctr)), centre=C.rnd(F.p(centre[:NF]))), hands={dict(R='right', L='left')[q]: dict(joints=C.rnd([F.p(truth[q][f]['joints']) for f in range(NF)]), palm=dict(pos=C.rnd([F.p(truth[q][f]['palm']) for f in range(NF)]), normal=C.rnd([F.d(truth[q][f]['n']) for f in range(NF)])), gap=C.rnd(gaps[q][:NF])) for q in tr},
         contacts=sorted(ev_, key=lambda e: e['t']), holds=[{**e, **({'throw': C.rnd(F.d(to_dir(e['throw'])))} if 'throw' in e else {})} for e in holds], **({'flick': fl} if fl else {}))
     json.dump(J, open(D + '/truth.json', 'w')); print('contacts', [(e['type'], e['part'], e['t']) for e in J['contacts'] if e['type'] == 'begin'][:12])
-    C.truth_pass(640, 360); os.makedirs(D + '/t', exist_ok=True)
+    [setattr(o, 'hide_viewport', False) for o in bpy.data.objects if o.type == 'MESH']; body.modifiers['sub'].levels = 0; C.truth_pass(640, 360); os.makedirs(D + '/t', exist_ok=True)
     for f in range(NF):
         p = f'{D}/t/{f:04d}.exr'
         if os.path.exists(p): continue
         C.clock()
         S.frame_set(f + 1); S.render.filepath = p[:-4] + '.part.exr'; bpy.ops.render.render(write_still=True); os.replace(p[:-4] + '.part.exr', p)
-    open(D + '/t/ok', 'w').close()
+    if mode == 'truth': sys.exit()
+    C.beauty(spp, blur=c.get('blur', .4)); S.render.resolution_x, S.render.resolution_y = W, H; os.makedirs(D + '/b', exist_ok=True); print('time to first picture', round(time.time() - C.T0)); sys.stdout.flush()
+    for f in range(NF):
+        p = f'{D}/b/{f:04d}.exr'
+        if not os.path.exists(p): S.frame_set(f + 1); C.render(p)

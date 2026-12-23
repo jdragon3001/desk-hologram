@@ -9,7 +9,7 @@ def track(gray, on=lambda f: None, target=1400):
     fi, ti, xy = [], [], []; pts = np.zeros((0, 2), np.float32); ids = np.zeros(0, int); nxt = 0; alive, motion, cuts = [], [], []; pyr = None
     mind = max(6, cell // 3)
     for f, g0 in enumerate(gray):
-        g = cl.apply(g0); q = cv2.buildOpticalFlowPyramid(g, LK['winSize'], LK['maxLevel'])[1]
+        g = cl.apply(g0); q = g
         if f and len(pts):
             n, s, e = cv2.calcOpticalFlowPyrLK(pyr, q, pts, None, **LK); b, s2, _ = cv2.calcOpticalFlowPyrLK(q, pyr, n, None, **LK)
             fb = np.linalg.norm(b - pts, axis=1); ok = (s[:, 0] > 0) & (s2[:, 0] > 0) & (fb < .5) & (n[:, 0] > 4) & (n[:, 1] > 4) & (n[:, 0] < W - 5) & (n[:, 1] < H - 5)

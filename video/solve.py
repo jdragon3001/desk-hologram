@@ -112,7 +112,7 @@ def cameras(gray, small, fi, ti, xy, net, W, H, learned):
     if len(u) < 60: raise Fail('There is too little detail to hold on to in this clip, such as bare walls, darkness or heavy blur. Film with more light and some objects in view.')
     ray = np.c_[(uv - c) / f, np.ones(len(uv))] * np.maximum(dep, 0)[:, None]; Xw = np.einsum('nji,nj->ni', Rk[ci], ray - tk[ci]); wgt = (dep > 0).astype(float); X = np.stack([np.bincount(pi, Xw[:, i] * wgt, len(u)) for i in range(3)], 1) / np.bincount(pi, wgt, len(u))[:, None]
     # BA on key frames: wide net first, then tight
-    s = max(W, H) / 1920; k1 = 0.; w_dep = 8.
+    s = max(.6, max(W, H) / 1920); k1 = 0.; w_dep = 8.
     for sig, it in ((12 * s, 12), (4 * s, 12), (1.5 * s, 15), (1. * s, 15)):
         Rk, tk, f, k1, X, e = ba.solve(Rk, tk, f, k1, c, X, ci, pi, uv, dep, w_dep, iters=it, sigma=sig, f0=fL, w_f=12.); inl = e < 4 * sig
         note(f'ba sigma {sig:.1f}: inliers {inl.mean():.2f}, median {np.median(e[inl]):.2f} px, focal {f:.0f}')
@@ -134,7 +134,7 @@ def cameras(gray, small, fi, ti, xy, net, W, H, learned):
     else: pick = np.arange(len(X))
     lut = np.full(len(X), -1); lut[pick] = np.arange(len(pick)); api = lut[api]; q = api >= 0; aci, api, auv, adep = aci[q], api[q], auv[q], adep[q]; X = X[pick]
     for sig, it in ((1.5 * s, 6), (.7 * s, 10)):
-        Ra, ta, f, k1, X, e = ba.solve(Ra, ta, f, k1, c, X, aci, api, auv, adep, w_dep, iters=it, sigma=sig, f0=fL, w_f=12.); inl = e < 4 * sig; note(f'full ba sigma {sig:.1f}: inliers {inl.mean():.2f}, median {np.median(e[inl]):.2f} px, focal {f:.0f}')
+        Ra, ta, f, k1, X, e = ba.solve(Ra, ta, f, k1, c, X, aci, api, auv, adep, w_dep, iters=it, sigma=sig, f0=fL, w_f=12., smooth=250.); inl = e < 4 * sig; note(f'full ba sigma {sig:.1f}: inliers {inl.mean():.2f}, median {np.median(e[inl]):.2f} px, focal {f:.0f}')
         n = np.bincount(api[inl], minlength=len(X)); inl &= n[api] > 2; aci, api, auv, adep, e = aci[inl], api[inl], auv[inl], adep[inl], e[inl]; u, api = np.unique(api, return_inverse=True); X = X[u]
     # how wide apart are the rays that fix each point
     C = centre(Ra, ta); v = X[api] - C[aci]; v /= np.linalg.norm(v, axis=1, keepdims=True); m = np.stack([np.bincount(api, v[:, i], len(X)) for i in range(3)], 1); m /= np.linalg.norm(m, axis=1, keepdims=True); ang = np.degrees(np.arccos(np.clip((v * m[api]).sum(1), -1, 1))); par = np.zeros(len(X)); np.maximum.at(par, api, ang)
@@ -146,15 +146,22 @@ def dense(S, small, net, learned, on):
     """depth for every frame, each fitted to the solved points; same units as the cameras"""
     F = len(small); sh, sw = small[0].shape[:2]; sx, sy = sw / S['W'], sh / S['H']; K = np.array([[S['f'] * sx, 0, sw / 2], [0, S['f'] * sy, sh / 2], [0, 0, 1]]); w2c = to44(S['R'], S['t'])[:, :3]
     z = np.einsum('ij,ij->i', S['R'][S['ci'], 2], S['X'][S['pi']]) + S['t'][S['ci'], 2]; D = np.zeros((F, sh, sw), np.float32); B = 10; anch = S['ks'][np.linspace(0, len(S['ks']) - 1, min(3, len(S['ks']))).round().astype(int)]
-    fit = np.zeros(F); order = np.argsort(S['ci'], kind='stable'); st = np.searchsorted(S['ci'][order], np.arange(F + 1))
+    order = np.argsort(S['ci'], kind='stable'); st = np.searchsorted(S['ci'][order], np.arange(F + 1))
     for a in range(0, F, B):
         fr = np.arange(a, min(F, a + B)); ids = np.r_[anch, fr]; o = learned.run(net, [small[i] for i in ids], w2c[ids], K); D[fr] = o['depth'][len(anch):]; on(min(F, a + B) / F)
+    # the network's depth bends slowly across the picture: correct it with a smooth field through the solved points,
+    # which falls back to one number per frame where there are none, and changes slowly over time
+    gw, gh = (16, 9) if sw >= sh else (9, 16); num, den, fit = np.zeros((F, gh, gw)), np.zeros((F, gh, gw)), np.full(F, np.nan)
     for f in range(F):
-        q = order[st[f]:st[f + 1]]; d = sample(D[f], S['uv'][q, 0] * sx - .5, S['uv'][q, 1] * sy - .5); ok = (d > 0) & (z[q] > 0); fit[f] = np.median(np.log(z[q][ok] / d[ok])) if ok.sum() > 15 else np.nan
-    g = ~np.isnan(fit)
-    if not g.any(): fit[:] = 0
-    else: fit = np.interp(np.arange(F), np.flatnonzero(g), fit[g])
-    k = np.exp(-.5 * (np.arange(-4, 5) / 2.) ** 2); k /= k.sum(); fit = np.convolve(np.pad(fit, 4, 'edge'), k, 'valid'); D *= np.exp(fit)[:, None, None]
+        q = order[st[f]:st[f + 1]]; d = sample(D[f], S['uv'][q, 0] * sx - .5, S['uv'][q, 1] * sy - .5); ok = (d > 0) & (z[q] > 0)
+        if ok.sum() < 12: continue
+        l = np.log(z[q][ok] / d[ok]); fit[f] = np.median(l); i = np.abs(l - fit[f]) < .25; x, y = (S['uv'][q][ok][i] / [S['W'], S['H']] * [gw, gh] - .5).T; x0, y0 = np.floor(x).astype(int), np.floor(y).astype(int)
+        for dx in (0, 1):
+            for dy in (0, 1): k = np.abs(1 - dx - (x - x0)) * np.abs(1 - dy - (y - y0)); u, v = np.clip(x0 + dx, 0, gw - 1), np.clip(y0 + dy, 0, gh - 1); np.add.at(num[f], (v, u), k * l[i]); np.add.at(den[f], (v, u), k)
+    g = ~np.isnan(fit); fit = np.interp(np.arange(F), np.flatnonzero(g), fit[g]) if g.any() else np.zeros(F)
+    from scipy.ndimage import gaussian_filter, gaussian_filter1d
+    fit = gaussian_filter1d(fit, 3., mode='nearest'); num, den = (gaussian_filter(v, (3., .8, .8), mode='nearest') for v in (num, den)); G = (num + .15 * fit[:, None, None]) / (den + .15)
+    for f in range(F): D[f] *= np.exp(cv2.resize(G[f].astype(np.float32), (sw, sh), interpolation=cv2.INTER_CUBIC))
     err = []
     for f in range(0, F, 5): q = order[st[f]:st[f + 1]]; d = sample(D[f], S['uv'][q, 0] * sx - .5, S['uv'][q, 1] * sy - .5); ok = d > 0; err += np.abs(np.log(z[q][ok] / d[ok])).tolist()
     return D, float(np.median(err)) if err else 1.
@@ -230,7 +237,7 @@ def main():
         sw, sh = learned.size14(W, H); small = [cv2.resize(f, (sw, sh), interpolation=cv2.INTER_AREA)[..., ::-1].copy() for f in col]; say('camera', .27, 'Working out where the camera was'); net = learned.load('multi')
         S = cameras(gray, small, fi, ti, xy, net, W, H, learned); del gray; say('depth', .55, 'Measuring the room')
         s1080 = 1920 / max(W, H); per = np.bincount(S['ci'], minlength=F); rep = float(np.median(S['e']) * s1080); worst = int(per.argmin()); raw = np.bincount(fi, minlength=F); share = float(np.median(per / np.maximum(raw, 1))); q.update(reproj_px=round(rep, 3), parallax_deg=round(S['parallax'], 2), points=len(S['X']), points_per_frame=int(np.median(per)), fewest_points=int(per.min()), focal_px=round(S['f'], 1), learned_focal_px=round(S['fL'], 1))
-        if rep > 1.5: raise Fail('The room in this clip does not hold together as one still place. Too much of it moves, or the video was heavily stabilised or edited. Try the original clip from the phone.')
+        if rep * min(1., 2 / s1080) > 1.5: raise Fail('The room in this clip does not hold together as one still place. Too much of it moves, or the video was heavily stabilised or edited. Try the original clip from the phone.')
         if per.min() < 12: raise Fail(f'The camera loses the room near {worst / fps:.1f} seconds, where nearly everything is blurred, blank or covered. Trim that part off or film more slowly.')
         if a.no_depth: np.savez(out('cams.npz'), R=S['R'], t=S['t'], f=S['f'], X=S['X']); say('done', 1, 'cameras only'); return
         D, derr = dense(S, small, net, learned, lambda p: say('depth', .55 + .33 * p, 'Measuring the room')); del net; learned.free(); q['depth_fit'] = round(derr, 4)

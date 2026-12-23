@@ -118,7 +118,7 @@ SHAPES = {   # per finger index..pinky: spread, MCP, PIP, DIP degrees; thumb: in
 def shape(name): f, t = SHAPES[name]; return np.array([t] + f, float)       # 5x4, thumb first
 
 class Human:
-    def __init__(s, name, sex='male', skin='young_caucasian_male', clothes='male_casualsuit02', hair='short02', eyes='brown', hand=0., fingers=0., thick=0., scale=1., hsv=(.5, 1, 1), tint=(1, 1, 1), hairhsv=(.5, 1, 1), sub=2):
+    def __init__(s, name, sex='male', skin='young_caucasian_male', clothes='male_casualsuit02', hair='short02', eyes='brown', hand=0., fingers=0., thick=0., scale=1., hsv=(.5, 1, 1), tint=(1, 1, 1), hairhsv=(.5, 1, 1), sub=1, clothsub=0):
         B = base(); V = B['V'].copy(); s.name = name
         for t, k in ((f'caucasian-{sex}-young', 1), (f'universal-{sex}-young-averagemuscle-averageweight', 1)): V += k * target(t)
         for side in 'lr':
@@ -144,14 +144,15 @@ class Human:
         for b in order: s.rest[b]['R'] = np.array(arm.bones[b].matrix_local.to_3x3()); s.arm.pose.bones[b].rotation_mode = 'QUATERNION'
         s.arm.hide_render = True; s.D = {}; s.meshes = []
         hide = set()
+        low = V[:, 1] < np.mean(V[B['groups']['joint-l-knee'], 1])
         def fit(folder, stem, mat, use_hide=True, subd=1):
             idx, w, off, sc, dele = load_fit(f'{SYS}/{folder}/{stem}/{stem}.mhclo'); OV, UV, F, FT = load_obj(f'{SYS}/{folder}/{stem}/{stem}.obj')
             k = np.array([abs(V[sc[a][0], i] - V[sc[a][1], i]) / sc[a][2] if a in sc else 1. for i, a in enumerate('xyz')])
             Q = (V[idx] * w[..., None]).sum(1) + off * k; Q = np.stack([Q[:, 0], -Q[:, 2], Q[:, 1]], 1) * .1 * scale
-            W = (B['W'][idx] * w[..., None]).sum(1).clip(0); W /= np.maximum(W.sum(1, keepdims=True), 1e-6)
+            F, FT = zip(*[(f, t) for f, t in zip(F, FT) if not all(low[idx[i]].all() for i in f)]); W = (B['W'][idx] * w[..., None]).sum(1).clip(0); W /= np.maximum(W.sum(1, keepdims=True), 1e-6)
             if use_hide: hide.update(dele)
             s.mesh(f'{name}_{stem}', Q, F, UV, FT, W, [mat], subd)
-        if clothes: fit('clothes', clothes, cloth_mat(clothes, f'{SYS}/clothes/{clothes}', clothes, 10, hsv))
+        if clothes: fit('clothes', clothes, cloth_mat(clothes, f'{SYS}/clothes/{clothes}', clothes, 10, hsv), subd=clothsub)
         if hair: fit('hair', hair, cloth_mat(hair, f'{SYS}/hair/{hair}', hair, 11, hairhsv, True), subd=0)
         em, N, L, b = nodes('eye'); em.pass_index = 11; L.new(image(N, f'{SYS}/eyes/materials/{eyes}_eye.png').outputs[0], b.inputs['Base Color']); b.inputs['Roughness'].default_value = .08
         fit('eyes', 'low-poly', em, False)
@@ -159,7 +160,7 @@ class Human:
         W = B['W']; hw = W[:, [j for j, n in enumerate(B['names']) if n.startswith(('wrist', 'finger', 'metacarpal'))]].sum(1); s.handw = hw
         F, FT, mi = [], [], []
         for f, t in zip(B['F'], B['FT']):
-            if all(i in hide for i in f): continue
+            if all(i in hide or low[i] for i in f): continue
             F.append(f); FT.append(t); mi.append(1 if hw[f].mean() > .5 else 0)
         s.body = s.mesh(name + '_body', P, F, B['UV'], FT, W, [skin_mat('skin', path, tint, 9), skin_mat('hand', path, tint, 8)], sub, mi)
         s.hand = {q: s._hand(q) for q in 'LR'}
@@ -256,9 +257,9 @@ class Human:
             sg = 1 if q == 'L' else -1; H = hands.get(q)
             if H is None:                                                    # hanging or resting on the thigh
                 H = dict(anchor='wrist', at=s.O + s.Y @ np.array([sg * .17, -.40, pos['upperleg01.' + q][2] + .12] if 0 else [sg * .20, -.30, r['pelvis.' + q]['head'][2] + .10]), f=s.Y @ np.array([-sg * .25, -1, -.15]), n=np.array([0, 0, -1.]), sh=shape('rest'), idle=True)
-            H = dict(H)
+            H = dict(H); h = s.hand[q]; sh = H['sh']; J, pads = s.hand_joints(q, sh)
             for it in range(6):      # a wrist bends about 60 degrees: past that the whole hand turns towards the forearm
-                h = s.hand[q]; sh = H['sh']; J, pads = s.hand_joints(q, sh); Fw = basis(H['f'], H['n']); Fr = basis(h['f'], h['n']); Rw = Fw @ Fr.T; Rl = s.Y.T @ Rw     # world and body-local hand rotation
+                Fw = basis(H['f'], H['n']); Fr = basis(h['f'], h['n']); Rw = Fw @ Fr.T; Rl = s.Y.T @ Rw     # world and body-local hand rotation
                 offs = dict(wrist=np.zeros(3), tip=pads[1] if H.get('pad', 0) else J[8] + nrm(J[8] - J[7]) * .006, palm=(J[0] + J[5] + J[17]) / 3 + h['n'] * .014 + h['f'] * .008, pinch=(pads[0] + pads[1]) / 2, middle=J[12])
                 off = offs[H['anchor']] * (1 - H.get('mix', 0)) + offs[H.get('anchor2', H['anchor'])] * H.get('mix', 0)
                 wrist = s.Y.T @ (np.asarray(H['at']) - s.O) - Rl @ off
@@ -289,15 +290,16 @@ class Human:
                 else: D[b] = fixed.get(b, D[p])
         s.D = D; return out
     def key(s, frame):
+        """Key only what moved; a joint that starts moving again gets a key just before."""
+        K = s.__dict__.setdefault('_k', {})
         for b in s.order:
-            p = s.rest[b]['parent']
-            Rb = s.rest[b]['R']; Dp = s.D[p] if p else np.eye(3); q = Matrix((Rb.T @ Dp.T @ s.D[b] @ Rb).tolist()).to_quaternion(); pb = s.arm.pose.bones[b]
-            last = getattr(s, '_q', {}).get(b)
-            if last is not None and last.dot(q) < 0: q.negate()
-            s._q = {**getattr(s, '_q', {})} if not hasattr(s, '_q') else s._q; s._q[b] = q.copy()
-            if last is not None and frame > s._f0 and s._still.get(b) and abs(last.dot(q)) > 1 - 1e-9: continue
+            p = s.rest[b]['parent']; Rb = s.rest[b]['R']; Dp = s.D[p] if p else np.eye(3); pb = s.arm.pose.bones[b]; up = b.startswith('upperarm01'); M_ = Rb.T @ Dp.T @ s.D[b] @ Rb; L_ = Rb.T @ (Dp.T @ s.shift.get(b[-1], np.zeros(3))) if up else np.zeros(3); last = K.get(b)
+            if last is not None and np.abs(last[0] - M_).max() < 1e-6 and np.abs(last[1] - L_).max() < 1e-7: continue
+            q = Matrix(M_.tolist()).to_quaternion()
+            if last is not None:
+                if last[2].dot(q) < 0: q.negate()
+                if last[3] < frame - 1: pb.rotation_quaternion = last[2]; pb.keyframe_insert('rotation_quaternion', frame=frame - 1); up and (setattr(pb, 'location', Vector(last[1].tolist())), pb.keyframe_insert('location', frame=frame - 1))
             pb.rotation_quaternion = q; pb.keyframe_insert('rotation_quaternion', frame=frame)
-            if b.startswith('upperarm01'):
-                sh = s.shift.get(b[-1], np.zeros(3)); pb.location = Vector((Rb.T @ (Dp.T @ sh)).tolist()); pb.keyframe_insert('location', frame=frame)
-        if not hasattr(s, '_f0'): s._f0 = frame; s._still = {}
+            if up: pb.location = Vector(L_.tolist()); pb.keyframe_insert('location', frame=frame)
+            K[b] = (M_, L_, q.copy(), frame)
 TIP = .80
