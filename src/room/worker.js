@@ -42,9 +42,10 @@ async function build(fr, quick) {
   const N = w * h, a = await run(rich, pic, w, h), maps = [a]; if (!quick) maps.push(await run(rich, pic, w, h, { flip: true }));
   const fov = clamp(cfg.fov ?? maps.reduce((s, x) => s + (x.fov ?? 45), 0) / maps.length, 25, 85), D = new Float32Array(a.d.length); for (let i = 0; i < D.length; i++) { let s = 0; for (const x of maps) s += Math.log(Math.max(.05, x.d[i])); D[i] = Math.exp(s / maps.length); }
   let d = sharpen(D, a.w, a.h, rgb); const col = new Float32Array(N * 3), root = new Float32Array(N * 3); for (let i = 0, j = 0, k = 0; i < N; i++, j += 4, k += 3) for (let c = 0; c < 3; c++) { col[k + c] = LIN[rgb[j + c]]; root[k + c] = ROOT[rgb[j + c]]; }
-  const restless = new Uint8Array(N); let rs = 0; if (!quick) for (let i = 0; i < N; i++) if (sd[i] > 22) { restless[i] = 1; rs++; }
+  const restless = new Uint8Array(N); let rs = 0; const usual = med(sd.filter((_, i) => i % 13 === 0)), lim = Math.max(22, usual * 3.2); if (!quick) for (let i = 0; i < N; i++) if (sd[i] > lim) { restless[i] = 1; rs++; }      // restless = far more than this camera's grain
+  const tol = new Float32Array(N); for (let i = 0; i < N; i++) { const v = rgb[i * 4 + 1], q = Math.max(1, Math.min(sd[i], lim) / 2), e = (ROOT[Math.min(255, Math.round(v + q))] - ROOT[Math.max(0, Math.round(v - q))]) / 2; tol[i] = .0016 + 3 * (2.6 * e) ** 2; }     // squared colour distance that is still only grain
   const u = understand(d, w, h, fov, { col, skip: rs > .6 * N ? null : restless });
-  return { ...u, d, rgb: new Uint8ClampedArray(rgb), root, col, restless, camera: quick ? null : grain(fr, sd, col), stats: { rich: rich.id, scale: a.scale, restless: rs / N } };
+  return { ...u, d, rgb: new Uint8ClampedArray(rgb), root, col, restless, tol, camera: quick ? null : grain(fr, sd, col), stats: { rich: rich.id, scale: a.scale, restless: rs / N } };
 }
 // model map -> picture size; every pixel takes the depth of the side (near or far) its colour belongs to, never a mix of both
 function sharpen(D, mw, mh, rgb) {
@@ -73,13 +74,13 @@ function send(r, early) {
 
 // ---------------------------------------------------------------- live
 function prep(mw, mh) {            // the learned room at the fast model's size
-  const n = mw * mh; F = { mw, mh, n, bd: new Float32Array(n), bc: new Float32Array(n * 3), z: new Float32Array(n), on: new Uint8Array(n), bad: new Uint8Array(n), cand: new Float32Array(n * 3), cz: new Float32Array(n), ct: new Float32Array(n), gain: [1, 1, 1], ab: null, t: 0, cur: new Float32Array(n * 3) }; refill();
+  const n = mw * mh; F = { mw, mh, n, bd: new Float32Array(n), bc: new Float32Array(n * 3), z: new Float32Array(n), on: new Uint8Array(n), bad: new Uint8Array(n), tol: new Float32Array(n), cand: new Float32Array(n * 3), cz: new Float32Array(n), ct: new Float32Array(n), gain: [1, 1, 1], ab: null, t: 0, cur: new Float32Array(n * 3) }; refill();
 }
 function shrink(get, out) {         // area average from picture size to the model's size, the same way for the room and for every frame
   const { mw, mh, n } = F, c = F.count ??= new Float32Array(n), X = F.xi ??= Int32Array.from({ length: w }, (_, x) => Math.min(mw - 1, x * mw / w | 0)); c.fill(0); out.fill(0);
   for (let y = 0, i = 0; y < h; y++) { const r = Math.min(mh - 1, y * mh / h | 0) * mw; for (let x = 0; x < w; x++, i++) { const q = r + X[x]; c[q]++; get(i, q * 3); } } for (let q = 0; q < n; q++) { const k = 1 / (c[q] || 1); out[q * 3] *= k; out[q * 3 + 1] *= k; out[q * 3 + 2] *= k; }
 }
-function refill() { const { mw, mh, bc } = F, R = room.root; F.bg = null; shrink((i, q) => { i *= 3; bc[q] += R[i]; bc[q + 1] += R[i + 1]; bc[q + 2] += R[i + 2]; }, bc); for (let y = 0, i = 0; y < mh; y++) for (let x = 0; x < mw; x++, i++) { const k = Math.min(h - 1, (y + .5) * h / mh | 0) * w + Math.min(w - 1, (x + .5) * w / mw | 0); F.bd[i] = room.d[k]; F.bad[i] = room.restless[k]; } }
+function refill() { const { mw, mh, bc } = F, R = room.root; F.bg = null; shrink((i, q) => { i *= 3; bc[q] += R[i]; bc[q + 1] += R[i + 1]; bc[q + 2] += R[i + 2]; }, bc); for (let y = 0, i = 0; y < mh; y++) for (let x = 0; x < mw; x++, i++) { const k = Math.min(h - 1, (y + .5) * h / mh | 0) * w + Math.min(w - 1, (x + .5) * w / mw | 0); F.bd[i] = room.d[k]; F.bad[i] = room.restless[k]; F.tol[i] = room.tol[k]; } }
 
 async function live(px, m) {
   const [mw, mh] = sizeFor(fast, w, h); if (!F || F.mw !== mw || F.mh !== mh) prep(mw, mh);
@@ -89,7 +90,7 @@ async function live(px, m) {
   // exposure and white balance drift: ratio over pixels that look like the room
   for (let c = 0; c < 3; c++) { const r = []; for (let i = c; i < n * 3; i += 3 * 23) { const b = bc[i]; if (b > .12 && b < .9 && !on[(i / 3) | 0]) r.push(cur[i] / b); } if (r.length > 60) F.gain[c] += (clamp(med(r), .5, 2) - F.gain[c]) * .35; }
   const G = F.gain, ch = new Uint8Array(n); let changed = 0;
-  for (let i = 0, j = 0; i < n; i++, j += 3) { const x = i % mw; let e = 0; for (let c = 0; c < 3; c++) { const v = cur[j + c], q = bc[j + c] * G[c]; let lo = q, hi = q; if (x > 0) { const a = bc[j - 3 + c] * G[c]; lo = Math.min(lo, a); hi = Math.max(hi, a); } if (x < mw - 1) { const a = bc[j + 3 + c] * G[c]; lo = Math.min(lo, a); hi = Math.max(hi, a); } if (i >= mw) { const a = bc[j - mw * 3 + c] * G[c]; lo = Math.min(lo, a); hi = Math.max(hi, a); } if (i < n - mw) { const a = bc[j + mw * 3 + c] * G[c]; lo = Math.min(lo, a); hi = Math.max(hi, a); } const f = v < lo ? lo - v : v > hi ? v - hi : 0; e += f * f; } if (e > .0016) { ch[i] = 1; changed++; } }     // .04 in sqrt light
+  for (let i = 0, j = 0; i < n; i++, j += 3) { const x = i % mw; let e = 0; for (let c = 0; c < 3; c++) { const v = cur[j + c], q = bc[j + c] * G[c]; let lo = q, hi = q; if (x > 0) { const a = bc[j - 3 + c] * G[c]; lo = Math.min(lo, a); hi = Math.max(hi, a); } if (x < mw - 1) { const a = bc[j + 3 + c] * G[c]; lo = Math.min(lo, a); hi = Math.max(hi, a); } if (i >= mw) { const a = bc[j - mw * 3 + c] * G[c]; lo = Math.min(lo, a); hi = Math.max(hi, a); } if (i < n - mw) { const a = bc[j + mw * 3 + c] * G[c]; lo = Math.min(lo, a); hi = Math.max(hi, a); } const f = v < lo ? lo - v : v > hi ? v - hi : 0; e += f * f; } if (e > F.tol[i]) { ch[i] = 1; changed++; } }     // .04 in sqrt light
   const b = bump(m); if (b) { L = { f: [], last: -1, early: true, resets: 0 }; post({ type: 'state', state: 'moved', progress: 0 }); return { changed: changed / n }; }
   if (changed < .0006 * n && !F.any) { F.quiet = true; return { quiet: true, gain: [...G], changed: changed / n }; }
   // ---- model, then glue it to the learned room
@@ -117,10 +118,10 @@ async function live(px, m) {
 // A pixel that has looked different but steady for long enough is the room now. Further away: something left, learn it fast. Nearer: something was put down, take our time.
 function heal(ch, near, lz, dt) {
   const { n, mw, mh, cand, cz, ct, cur, bd } = F, now = []; for (let i = 0, j = 0; i < n; i++, j += 3) { if (!ch[i] && !F.bad[i]) { ct[i] = 0; continue; }
-    const e = Math.abs(cand[j] - cur[j]) + Math.abs(cand[j + 1] - cur[j + 1]) + Math.abs(cand[j + 2] - cur[j + 2]); if (e > .07 || (cz[i] && Math.abs(lz[i] / cz[i] - 1) > .08)) { cand[j] = cur[j]; cand[j + 1] = cur[j + 1]; cand[j + 2] = cur[j + 2]; cz[i] = lz[i]; ct[i] = 0; continue; }
+    const e = Math.abs(cand[j] - cur[j]) + Math.abs(cand[j + 1] - cur[j + 1]) + Math.abs(cand[j + 2] - cur[j + 2]); if (e > .03 + Math.sqrt(3 * F.tol[i]) * .58 || (cz[i] && Math.abs(lz[i] / cz[i] - 1) > .08)) { cand[j] = cur[j]; cand[j + 1] = cur[j + 1]; cand[j + 2] = cur[j + 2]; cz[i] = lz[i]; ct[i] = 0; continue; }
     ct[i] += dt; for (let c = 0; c < 3; c++) cand[j + c] += (cur[j + c] - cand[j + c]) * .1; cz[i] += (lz[i] - cz[i]) * .1; const need = F.bad[i] ? 1 : near[i] === 3 ? 1.2 : near[i] ? 30 : 4; if (ct[i] > need) now.push(i); }
   F.pend = now; F.wait = (F.wait ?? 0) + dt; if (now.length < 30 || F.wait < 1) return 0; F.wait = 0; let deep = 0; const mark = new Uint8Array(n); for (const i of now) mark[i] = 1;
-  const G = F.gain; for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = Math.min(mh - 1, y * mh / h | 0) * mw + Math.min(mw - 1, x * mw / w | 0); if (!mark[i]) continue; const q = y * w + x, a = q * 3; if (near[i] || F.bad[i]) { room.d[q] = cz[i]; deep++; } for (let c = 0; c < 3; c++) { room.root[a + c] = cand[i * 3 + c] / G[c]; room.rgb[q * 4 + c] = srgb(room.root[a + c] ** 2); } room.restless[q] = 0; }
+  const G = F.gain; for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = Math.min(mh - 1, y * mh / h | 0) * mw + Math.min(mw - 1, x * mw / w | 0); if (!mark[i]) continue; const q = y * w + x, a = q * 3; if (near[i]) { room.d[q] = cz[i]; deep++; } for (let c = 0; c < 3; c++) { room.root[a + c] = cand[i * 3 + c] / G[c]; room.rgb[q * 4 + c] = srgb(room.root[a + c] ** 2); } room.restless[q] = 0; }
   for (const i of now) { ct[i] = 0; F.on[i] = 0; F.z[i] = 0; } refill(); if (room.desk && deep) flat(room); send2(deep > 0); return now.length / n;
 }
 const srgb = l => 255 * (l <= .0031308 ? 12.92 * l : 1.055 * l ** (1 / 2.4) - .055);

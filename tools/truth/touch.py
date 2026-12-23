@@ -110,4 +110,4 @@ if __name__ == '__main__':
     C.beauty(spp, blur=c.get('blur', .4 if name[:3] in ('t01', 't06', 't11') else 0))
     for f in range(NF):
         p = f'{D}/b/{f:04d}.exr'
-        if not os.path.exists(p): S.frame_set(f + 1); C.border([f'{D}/t/{k:04d}.exr' for k in range(f - 2, f + 3)]) or (setattr(S.render, 'border_max_x', .02), setattr(S.render, 'border_max_y', .02)); C.render(p)
+        if not os.path.exists(p): S.frame_set(f + 1); C.border([f'{D}/t/{k:04d}.exr' for k in range(f - 2, f + 3)], pad=80 if 'desk' in name else 26) or (setattr(S.render, 'border_max_x', .02), setattr(S.render, 'border_max_y', .02)); C.render(p)

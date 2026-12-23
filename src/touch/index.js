@@ -4,7 +4,7 @@ import { Vector3, Quaternion, Matrix4 } from 'three';
 
 export const FEEL = {
   hover: .15,                              // nearness starts this far from the surface
-  on: .003, off: .012, lead: .018,         // contact: starts at 3 mm (looking 18 ms ahead), ends 12 mm out
+  on: .003, off: .012, lead: .035,         // contact: starts at 3 mm (looking 35 ms ahead), ends 12 mm out
   viewJump: .012,                          // in a tenth of a second the measured depth moves this much by itself
   viewSlack: .010,                         // distance along the line of sight is the least sure: forgive this much
   pokeIn: .13, pokeAgain: .22, pokeDeep: .02,            // m/s of its own towards the middle; quiet time per hand and body
@@ -81,8 +81,8 @@ export function createTouch(ctx) {
         // did it cross the ball between two frames?
         if (!T.on && T.age && speed > .8) { c.copy(j).sub(T.last); const l2 = c.lengthSq(); if (l2 > 1e-6 && l2 < .06) { const k = clamp(d.copy(B.pos).sub(T.last).dot(c) / l2); g = Math.min(g, gap(B, d.copy(T.last).addScaledVector(c, k).clone(), r)); } }
         const intent = f === 5 ? s.intent : Math.max(s.intent, s.point && f === 1 && !typing(s) ? 1 : 0), ahead = g - clamp(into, 0, 1.4) * F.lead * intent;
-        const was = T.on; T.on = was ? g < F.off : ahead < (intent > .5 ? F.on : -.012);     // a busy hand must really be in it
-        T.justBegan = T.on && !was; T.justEnded = was && !T.on; if (T.justEnded) T.out = t; if (T.justBegan) { T.age = 0; T.began = t; T.swept = 0; T.told = false; T.into = into; T.radial = into / Math.max(speed, .02); T.fresh = t - T.out > .09; }
+        const was = T.on; T.on = was ? ahead < F.off : ahead < (intent > .5 ? F.on : -.012);     // a busy hand must really be in it
+        T.justBegan = T.on && !was; T.justEnded = was && !T.on; if (T.justEnded && (T.told || T.deep > .005)) T.out = t; if (T.justBegan) { T.age = 0; T.began = t; T.swept = 0; T.told = false; T.into = into; T.radial = into / Math.max(speed, .02); T.fresh = t - T.out > .09; }
         T.age += dt; T.depth = -g; T.speed = speed; T.intent = intent; T.near = smooth(1 - Math.max(0, g) / F.hover) * (T.on ? 1 : .25 + .75 * intent);
         B.toLocal(j, T.p); B.dirToLocal(b, T.v).divideScalar(B.scale || 1); T.last.copy(j);
         if (f < 5) poke(B, S, s, T, mine, into, speed, t, dt);

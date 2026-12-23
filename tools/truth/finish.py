@@ -26,16 +26,16 @@ def encoder(path, w, h, fps, crf=15): return subprocess.Popen(['ffmpeg', '-v', '
 def depth_mask(p):
     c = exr(p); z = next(v for k, v in c.items() if 'Depth' in k or k.endswith('.Z')); i = next(v for k, v in c.items() if 'Material Index' in k or 'IndexMA' in k); z = z[..., 0] if z.ndim == 3 else z; i = i[..., 0] if i.ndim == 3 else i
     return np.clip(np.where(z > 60, 0, z) * 1000 + .5, 0, 65535).astype('<u2'), np.select([i == 8, i == 9, i == 10, i == 11], [1, 2, 3, 4], 0).astype(np.uint8)
-def join(plate, x):
+def join(plate, x, soft=14):
     """The still room everywhere, the new frame where the person or their shadow changes it, with a soft edge."""
-    a = x.any(2); r, c = np.where(a.any(1))[0], np.where(a.any(0))[0]; w = np.zeros(a.shape, np.float32); H, W = a.shape; e = 10
-    y0, y1, x0, x1 = r[0] + e * (r[0] > 0), r[-1] + 1 - e * (r[-1] < H - 1), c[0] + e * (c[0] > 0), c[-1] + 1 - e * (c[-1] < W - 1); w[y0:y1, x0:x1] = 1; w = cv2.GaussianBlur(w, (0, 0), 4, borderType=cv2.BORDER_REPLICATE)
-    lp, lx = (np.log(cv2.GaussianBlur(np.maximum(v, 0), (0, 0), 1.5) + .004) for v in (plate, x)); d = cv2.GaussianBlur(cv2.dilate(np.abs(lp - lx).max(2), np.ones((5, 5))), (0, 0), 2); d = np.clip((d - .03) / .05, 0, 1); w = (w * d * d * (3 - 2 * d))[..., None]
+    a = x.any(2); r, c = np.where(a.any(1))[0], np.where(a.any(0))[0]; H, W = a.shape
+    ramp = lambda n, lo, hi: np.minimum(np.where(lo > 0, (np.arange(n) - lo) / soft, 1), np.where(hi < n - 1, (hi - np.arange(n)) / soft, 1)).clip(0, 1); q = lambda t: t * t * (3 - 2 * t); w = (q(ramp(H, r[0], r[-1]))[:, None] * q(ramp(W, c[0], c[-1]))[None]).astype(np.float32)
+    lp, lx = (np.log(cv2.GaussianBlur(np.maximum(v, 0), (0, 0), 1.5) + .004) for v in (plate, x)); d = cv2.GaussianBlur(cv2.dilate(np.abs(lp - lx).max(2), np.ones((5, 5))), (0, 0), 2); d = np.clip((d - .008) / .05, 0, 1); w = (w * d * d * (3 - 2 * d))[..., None]
     return cv2.resize(plate * (1 - w) + x * w, (1280, 720), interpolation=cv2.INTER_CUBIC)
 def touch(name):
     d = f'{RAW}/{name}'; J = json.load(open(d + '/truth.json')); n = J['frames']; o = f'{PUB}/touch/{name}'; os.makedirs(o, exist_ok=True); noise = dict(a=2e-6, b=1.2e-4, blur=.55, black=.002); rng = np.random.default_rng(1)
     enc = encoder(o + '/clip.part.mp4', 1280, 720, J['fps']); plate = rgb(d + '/plate.exr').astype(np.float32)
-    for f in range(n): enc.stdin.write(webcam(join(plate, rgb(f'{d}/b/{f:04d}.exr').astype(np.float32)), J['exposure'], rng, **noise).tobytes())
+    for f in range(n): enc.stdin.write(webcam(join(plate, rgb(f'{d}/b/{f:04d}.exr').astype(np.float32), 90 if 'desk' in name else 14), J['exposure'], rng, **noise).tobytes())
     enc.stdin.close(); assert enc.wait() == 0; os.replace(o + '/clip.part.mp4', o + '/clip.mp4')
     with open(o + '/depth.bin', 'wb') as Z, open(o + '/mask.bin', 'wb') as K:
         for f in range(0, n, J['depth'].get('every', 1)): z, k = depth_mask(f'{d}/t/{f:04d}.exr'); Z.write(z.tobytes()); K.write(k.tobytes())
