@@ -41,7 +41,9 @@ export default {
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(2 * E, 2 * E, 2 * E), mat), tilt = new THREE.Group(); mesh.frustumCulled = false; tilt.add(mesh); tilt.rotation.set(.20, 0, -.16);
     const inv = new THREE.Matrix4(), q = new THREE.Vector3(), sp = new Spring(1.1, .28), puff = new Spring(2.2, .3), v2 = new THREE.Vector2(); let heat = .4, feed = 0, flare = 0;
     const em = { pos: new THREE.Vector3(), color: new THREE.Color(1, .62, .34), power: .5 }, bend = { pos: new THREE.Vector3(), radius: .001, strength: .9, kind: 0 }; ctx.render?.warps?.push(bend);
+    const dq = new THREE.Vector3();
     return { object: tilt, emitters: [em], solids: [],
+      distance(p) { dq.copy(p).applyMatrix4(inv); return Math.hypot(Math.max(0, Math.hypot(dq.x, dq.z) - RS * 7.2), dq.y) - .024; }, // the disc you see, not a ball round it
       update(ctx, B) { const dt = Math.min(ctx.dt, 1 / 30); tu.tick(ctx, B); tilt.updateMatrix(); inv.copy(tilt.matrix).invert();
         // touches arrive in body space; the disc is tilted inside it
         for (let i = 0; i < u.uTN.value; i++) { const t = u.uT.value[i]; q.set(t.x, t.y, t.z).applyMatrix4(inv); t.x = q.x; t.y = q.y; t.z = q.z; }
