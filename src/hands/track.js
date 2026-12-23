@@ -8,6 +8,7 @@ export const TUNE = {
   side: .0016,        // expected sideways noise, tangent units (about 1 px of 640)
   depth: .012,        // expected noise of the whole hand's depth, fraction of the distance
   rel: .0035,         // expected noise of a joint's depth relative to the hand, metres
+  leap: .07,          // one picture may not surprise the depth by more than this, metres: no hand does that, the tracker does
   coast: .13, gone: .26,          // seconds without a measurement: predict, then hold still, then drop
   maxLead: .11, blend: .022,
 };
@@ -34,7 +35,7 @@ class Track {
       const loose = 1 / Math.max(.35, quality), k = Math.min(1.6, dt * 30);
       for (let i = 0; i < N; i++) {
         const sig = (i === ROOT ? TUNE.depth : i % 3 === 2 ? TUNE.rel : TUNE.side) * loose;
-        const pred = px[i] + v[i] * dt, e = m[i] - pred, a = Math.abs(e) / sig;
+        const pred = px[i] + v[i] * dt; let e = m[i] - pred; if (i === ROOT) { const most = TUNE.leap * k / Math.exp(pred); e = Math.max(-most, Math.min(most, e)); } const a = Math.abs(e) / sig;
         // smoothed surprise decides between steady and quick
         this.r[i] += (Math.min(a, 6) - this.r[i]) * .45; const s = Math.min(1, Math.max(0, (Math.max(this.r[i], a * .6) - .9) / 2.6));
         const slow = i === ROOT ? .86 : i % 3 === 2 ? .82 : .66, quick = i === ROOT ? .52 : i % 3 === 2 ? .5 : .22;

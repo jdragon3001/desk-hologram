@@ -50,7 +50,7 @@ export function createThreads({
   dashLayers = 1,                          // dashes per thread; 0 = none
   width = .0007,                           // metres, thread thickness
   minPx = 1.15,                            // a thread is never drawn thinner than this; it gets fainter instead
-  color = [1, .52, .67], hot = [1, .84, .74], tint = [.88, .4, .76],   // linear; tint is mixed into some threads
+  color = [1, .52, .67], hot = [1, .84, .74], tint = [.88, .4, .76], dim = color,   // linear; tint is mixed into some threads; dim colours the faintest light
   light = 1, dashLight = 1,
   glass = 0,                               // 0 = pure additive. >0: dashes bend and tint the picture behind them (call backdrop(tex) each frame)
   cover = 0,                               // >0: threads also cover what is behind them, more so where that is bright, so they still read in daylight
@@ -108,11 +108,11 @@ export function createThreads({
 
   const drawU = { ...shared, tRest: { value: null }, tOff: { value: null }, tRest0: { value: null }, tOff0: { value: null }, uM: { value: M }, uPrevMVP: { value: new THREE.Matrix4() }, uRes: { value: new THREE.Vector2(1, 1) },
     uShutter: { value: shutter }, uBack: { value: back }, uDepthR: { value: depthR }, uAperture: { value: aperture }, uFocus: { value: focus }, uMinPx: { value: minPx }, uSize: { value: 1 },
-    uWidth: { value: width }, uColor: { value: col(color) }, uHot: { value: col(hot) }, uTint: { value: col(tint) }, uLight: { value: light }, uDashLight: { value: dashLight }, uGlass: { value: glass }, uCover: { value: cover }, tBack: { value: null }, tScene: { value: null }, uScene: { value: 0 }, uGlow: { value: vec4s(Math.max(glows, 1)) }, uGlowR: { value: .02 }, uNow: { value: 0 } };
+    uWidth: { value: width }, uColor: { value: col(color) }, uHot: { value: col(hot) }, uTint: { value: col(tint) }, uDim: { value: col(dim) }, uRush: { value: 0 }, uLight: { value: light }, uDashLight: { value: dashLight }, uGlass: { value: glass }, uCover: { value: cover }, tBack: { value: null }, tScene: { value: null }, uScene: { value: 0 }, uGlow: { value: vec4s(Math.max(glows, 1)) }, uGlowR: { value: .02 }, uNow: { value: 0 } };
   const blend = { glslVersion: THREE.GLSL3, transparent: true, depthWrite: false, depthTest: true, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor };
 
   const ribbonMat = new THREE.ShaderMaterial({ ...blend, uniforms: drawU, vertexShader: /* glsl */`
-    precision highp int; uniform float uWidth; out vec4 vK; out vec3 vC; out vec2 vX; ${HASH} ${SAMPLE} ${VIEW} uniform vec3 uColor, uHot, uTint;
+    precision highp int; uniform float uWidth; out vec4 vK; out vec3 vC; out vec2 vX; ${HASH} ${SAMPLE} ${VIEW} uniform vec3 uColor, uHot, uTint, uDim;
     void main(){
       int id = gl_InstanceID, k = gl_VertexID >> 1; float side = float(gl_VertexID & 1)*2. - 1.; vec4 h = hash4(id);
       vec4 R = max(texelFetch(tRest,ivec2(k,id),0), vec4(-9,-9,-9,0)), O = texelFetch(tOff,ivec2(k,id),0); vec3 p = R.xyz + O.xyz;
@@ -123,7 +123,7 @@ export function createThreads({
       float w = uWidth * mix(.7,1.3,h.z) * .5 * pxPerM(c.w), mn = uMinPx*.5, W = max(w,mn);
       float blur = abs(dot(smear(c,P0(k,id)),n))*.5 + coc(c.w), B = W + blur;
       vX = vec2(side*(B+1.), B);
-      vec3 col = mix(uColor, uTint, step(.72,h.w)*.6); col = mix(col, uHot, clamp(O.w*.7,0.,.8));
+      vec3 col = mix(uDim, mix(uColor, uTint, step(.72,h.w)*.6), smoothstep(.1,1.1,R.w + O.w)); col = mix(col, uHot, clamp(O.w*.7,0.,.8));
       float day = dayAt(c), near = smoothstep(.02,.06,c.w), one = min(w/B,1.);
       vC0 = col; vC = col * R.w * (w / B) * depthFade(c) * (.34 + 1.9*pow(h.y,4.)) * (1. + O.w*2.2) * near; col = mix(col, uHot, smoothstep(1.4,4.,R.w)); vC *= col/max(vC0,vec3(1e-3));
       float al = clamp(R.w*1.5 + .35*day*step(.02,R.w),0.,1.) * min(one*1.8,1.) * mix(.65,1.,h.y) * near * uCover * day; vK = vec4(pow(col, vec3(2.4)) * .42 * day, al);
@@ -139,7 +139,7 @@ export function createThreads({
   let dashes = null, dashMat = null;
   if (dashLayers > 0) {
     dashMat = new THREE.ShaderMaterial({ ...blend, uniforms: drawU, vertexShader: /* glsl */`
-      precision highp int; ${HASH} ${SAMPLE} ${VIEW} uniform vec3 uColor, uHot, uTint; uniform float uNow; out float vDay; out vec3 vT; out vec3 vC; out vec2 vX; out vec4 vD; out float vG;
+      precision highp int; ${HASH} ${SAMPLE} ${VIEW} uniform vec3 uColor, uHot, uTint; uniform float uNow, uRush; out float vDay; out vec3 vT; out vec3 vC; out vec2 vX; out vec4 vD; out float vG;
       vec3 at(float u,int id,out float heat){ float x = clamp(u,0.,1.)*float(uM-1); int k = min(int(x),uM-2); float f = x-float(k); vec4 a=texelFetch(tOff,ivec2(k,id),0), b=texelFetch(tOff,ivec2(k+1,id),0); heat=mix(a.w,b.w,f); return mix(texelFetch(tRest,ivec2(k,id),0).xyz+a.xyz, texelFetch(tRest,ivec2(k+1,id),0).xyz+b.xyz, f); }
       ${shape}
       void main(){
@@ -154,7 +154,7 @@ export function createThreads({
         vec2 t = scr(cb)-scr(ca); float l = length(t); t = l > 1e-3 ? t/l : vec2(1,0); vec2 n = vec2(-t.y,t.x);
         float r = D.z * pxPerM(c.w), R = max(r,.75), L = max(l*.5 - r, 0.);
         float x = D.x*float(uM-1); int k = clamp(int(x+.5),0,uM-1); vec2 v = smear(c, P0(k,id)+kick + (p-kick-P(k,id)));
-        float bx = abs(dot(v,t))*.5, by = min(abs(dot(v,n))*.5, R*.45) + coc(c.w);
+        float bx = abs(dot(v,t))*.5 + min(el/.024*uRush*uShutter*.5*pxPerM(c.w), R*3.), by = min(abs(dot(v,n))*.5, R*.45) + coc(c.w);
         vec2 s = vec2(position.x,position.y), ext = vec2(L+R+bx+1.5, R+by+1.5);
         vX = s*ext; vD = vec4(L+bx, R+by, bx/max(R,1.), floor(2.5 + g.x*2.)); vG = min(r/.75,1.) * (r > 1.5 ? 1. : .8);
         float spark = g.y > .93 ? 3.2 : 1.; float sweep = (L+R)*R / ((L+R+bx)*(R+by));
@@ -257,6 +257,9 @@ export function fieldLines({ radius = .11, points = 32, loose = .06, stray = .03
     uSweep: { value: new THREE.Vector4(0, 0, 0, 1) },                        // where a sweep starts (units of radius), w = seconds per radius
     uSquash: { value: .86 }, uSkin: { value: 1 }, uTurn: { value: new THREE.Matrix3() }, uFlow: { value: 0 }, uFuzz: { value: 0 }, uCarry: { value: .3 }, uClock: { value: 0 },
     uHalf: { value: new THREE.Vector4(0, 0, 1, 0) },                         // threads on this side (unit direction) are already dashes, w = how much
+    uShell: { value: 820 },                                                  // only this many threads become dashes, however many hairs there are
+    uCross: { value: .5 },                                                   // every hair feels the hubs a little elsewhere, so hairs cross and knots are fuzzy
+    uDom: { value: 1 },                                                      // sign of the strongest hub: beads run away from it
     uClump: { value: .75 },                                                   // threads gather into sheets with gaps between
     uPinch: { value: new THREE.Vector4(0, 0, 0, 0) },                                  // near this local point threads shrink to dashes, w = how much
     uA: { value: new THREE.Vector3() }, uB: { value: new THREE.Vector3() }, uTaut: { value: 0 },
@@ -264,15 +267,16 @@ export function fieldLines({ radius = .11, points = 32, loose = .06, stray = .03
     uBurst: { value: vec4s(MAX_BURST) }, uBurstD: { value: vec4s(MAX_BURST) },   // start xyz, age; direction xyz, speed (radius/s)
   };
   const shape = /* glsl */`
-  uniform vec4 uHalf; uniform float uClump; uniform float uR, uLen[${TRAIL}], uSquash, uSkin, uFlow, uFuzz, uCarry, uTaut, uClock; uniform vec4 uHub[${MAX_HUB}], uSweep, uPinch, uPull, uBurst[${MAX_BURST}], uBurstD[${MAX_BURST}]; uniform mat3 uTurn; uniform vec3 uA, uB;
+  uniform vec4 uHalf; uniform float uClump, uShell, uCross, uDom; uniform float uR, uLen[${TRAIL}], uSquash, uSkin, uFlow, uFuzz, uCarry, uTaut, uClock; uniform vec4 uHub[${MAX_HUB}], uSweep, uPinch, uPull, uBurst[${MAX_BURST}], uBurstD[${MAX_BURST}]; uniform mat3 uTurn; uniform vec3 uA, uB;
   const float HALF = ${(points / 2).toFixed(1)};
   bool isLoose(vec4 h){ return h.y < ${loose.toFixed(4)}; }
   vec3 seed(int id, vec4 h){ float i = float(id)+.5, y = fract(i*.7548776662), a = i*2.39996323; y = 1.-2.*y; float r = sqrt(max(0.,1.-y*y)); vec3 p = vec3(cos(a)*r,y,sin(a)*r);
     return uTurn * normalize(p + (h.xyz-.5)*.12) * (h.z < .8 ? mix(.95,1.,h.w) : mix(.4,.95,h.w)); }
   float lenOf(vec3 s, vec4 h){ float x = clamp((distance(s,uSweep.xyz)*uSweep.w + h.x*.05)*40., 0., ${(TRAIL - 1).toFixed(1)}-.001); int k = int(x); float l = mix(uLen[k],uLen[k+1],fract(x));
     vec3 d = s*uR - uPinch.xyz; l *= 1. - uPinch.w*exp(-dot(d,d)/(.0016)); l *= 1. - uHalf.w*smoothstep(.1,.75,dot(s,uHalf.xyz) + (h.w-.5)*.5); return clamp(l,0.,1.3); }
-  float halfLen(float l, vec4 h){ return mix(.075, mix(.55,1.75,h.x), l*l*(3.-2.*min(l,1.))); }
+  float halfLen(float l, vec4 h){ return mix(.075, mix(.18,1.9,h.x), l*l*(3.-2.*min(l,1.))); }
   vec3 field(vec3 p, out float near){ vec3 e = vec3(0); near = 9.; for (int j=0;j<${MAX_HUB};j++){ float q = uHub[j].w; if (abs(q) < .01) continue; vec3 d = p-uHub[j].xyz; float r2 = dot(d,d)+1e-5; near = min(near, r2/min(1.,abs(q)*2.)); e += q*d/(r2*sqrt(r2+.12)); } near = sqrt(near); return e; }
+  float knot(vec3 p){ float m = 1e-3, s = 0.; for (int j=0;j<${MAX_HUB};j++) m = max(m, abs(uHub[j].w)); for (int j=0;j<${MAX_HUB};j++){ float q = abs(uHub[j].w)/m; if (q < .02) continue; vec3 d = p-uHub[j].xyz; float r2 = dot(d,d); s += q*q*q*(exp(-r2/.012)*5. + exp(-r2/.1)*1.5); } return s; }   // one strong knot, the rest soft
   vec3 wob(vec3 p, float k){ return vec3(sin(p.y*7.+k*6.3+uClock*1.3)+sin(p.z*11.-uClock*.9+k*9.), sin(p.z*8.+k*5.1-uClock*1.1)+sin(p.x*10.+uClock+k*4.), sin(p.x*9.+k*7.7+uClock*.8)+sin(p.y*12.-uClock*1.2)); }
   vec3 shapeAll(vec3 p){ p.y *= uSquash; float a = dot(p,uPull.xyz), f = uPull.w; vec3 par = a*uPull.xyz; return (par*f + (p-par)/sqrt(max(f,.2))) * uR; }
   vec4 threadRest(int id, float s, vec4 h){
@@ -281,13 +285,13 @@ export function fieldLines({ radius = .11, points = 32, loose = .06, stray = .03
       vec4 g = hash4(id*7+3); vec3 d = normalize(uBurstD[b].xyz + (g.xyz-.5)*1.1), side = normalize(cross(d,g.yzw-.5)); float go = uBurstD[b].w*mix(.5,1.3,g.w)*(1.-exp(-age*2.1))/2.1;
       vec3 v = normalize(d + side*sin(age*3.+g.x*6.)*.35), p = uBurst[b].xyz + d*go + side*(1.-cos(age*3.))*.12;
       return vec4((p + v*(s-.5)*.17)*uR, -1.); }
-    vec3 p = seed(id,h); float rho = length(p), l = lenOf(p,h), hl = halfLen(l,h), st = hl/HALF, x = (s-.5)*2.*HALF, sg = sign(x), n = abs(x), nr; p += wob(p*.42,.3)*uClump*.5*smoothstep(.1,.7,l); p *= rho/max(length(p),1e-3); bool wild = h.w > 1.-${stray.toFixed(4)};
+    vec3 p = seed(id,h); float rho = length(p), l = lenOf(p,h), hl = halfLen(l,h), st = hl/HALF, x = (s-.5)*2.*HALF, sg = sign(x), n = abs(x), nr; p += wob(p*.42,.3)*uClump*.5*smoothstep(.1,.7,l); p *= rho/max(length(p),1e-3); vec4 g = hash4(id + 5501); vec3 off = (g.xyz-.5) * uCross * mix(.2, 1.3, g.w*g.w*g.w); float curl = uFuzz + uCross*1.1*pow(fract(g.w*7.31),5.); bool wild = h.w > 1.-${stray.toFixed(4)};
     if (wild) { st *= 1.9; }
     float keep = wild ? .02 : mix(.5,.04,h.z*h.z)*uSkin;
     for (int i=0;i<${Math.ceil(points / 2)};i++) { float m = min(n-float(i),1.); if (m <= 0.) break;
-      vec3 e = field(p,nr); if (nr < .055) break; e = normalize(e+1e-6); vec3 e2 = field(p+e*sg*st*.5,nr); e2 = normalize(e2+1e-6 + wob(p,h.w)*uFuzz);
+      vec3 e = field(p+off,nr); if (nr < .055) break; e = normalize(e+1e-6); vec3 e2 = field(p+off+e*sg*st*.5,nr); e2 = normalize(e2+1e-6 + wob(p*.7,h.w)*curl);
       p += e2*sg*st*m*min(1.,nr/st*.8); float r = length(p); p *= mix(1., rho/max(r,1e-3), keep*smoothstep(.05,.45,nr)*m); }
-    field(p,nr); float light = smoothstep(.02,.45,l) * mix(1., .06 + 1.5*smoothstep(-.7,1.5,wob(seed(id,h)*.5,.1).x+wob(seed(id,h)*.6,.7).z), uClump) * (.3 + 5.*exp(-nr*nr/.022) + .8*exp(-nr*nr/.25)) * mix(1.,smoothstep(0.,.16,s)*smoothstep(1.,.84,s),.75) * (wild ? .55 : 1.);
+    float light = smoothstep(.02,.45,l) * mix(1., .06 + 1.5*smoothstep(-.7,1.5,wob(seed(id,h)*.5,.1).x+wob(seed(id,h)*.6,.7).z), uClump) * (.22 + knot(p)) * mix(1.,smoothstep(0.,.16,s)*smoothstep(1.,.84,s),.75) * (wild ? .55 : 1.);
     vec3 P = shapeAll(p);
     if (uTaut > .001) { float t = s, ang = h.x*6.2832, fan = sqrt(h.w)*pow(max(sin(3.14159*t),0.),.8); vec3 ax = normalize(uB-uA+1e-5), u = normalize(cross(ax,vec3(.31,.9,.27))), w = cross(ax,u);
       vec3 q = mix(uA,uB,t) + (u*cos(ang)+w*sin(ang))*fan*uR*mix(.95,.34,uTaut) + (h.xyz-.5)*uR*.07; P = mix(P,q,smoothstep(0.,1.,uTaut)); light = mix(light, mix(.05,.45,h.z*h.z*h.z) + 3.5*pow(abs(2.*t-1.),9.), uTaut); }
@@ -295,8 +299,8 @@ export function fieldLines({ radius = .11, points = 32, loose = .06, stray = .03
   vec4 threadDash(int id, int layer, vec4 h){
     if (isLoose(h)) { int b = id % ${MAX_BURST}; float u = uBurst[b].w/mix(.6,1.25,h.z); if (layer > 0 || u >= 1. || uBurstD[b].w <= 0.) return vec4(0); return vec4(.5, .15*uR, .024*uR, smoothstep(0.,.08,u)*(1.-u*u)*1.6); }
     vec4 g = hash4(id*3+layer*7919+11); float l = lenOf(seed(id,h),h), hl = halfLen(l,h), sh = 1.-smoothstep(.04,.42,l);   // sh: 1 = pure dash
-    float lit = layer == 0 ? 1. : 0., crowd = smoothstep(.55,1.6,wob(seed(id,h)*.55,.4).y), rider = step(1.-min(uCarry*(.04 + 4.5*crowd),.95), hash4(id+91).x*.8+g.x*.2), go = fract(h.w*.35 + float(layer)*mix(.06,.1,h.x) + (g.y-.5)*.02 + uFlow*mix(.8,1.2,h.z)), u = mix(go,.5,smoothstep(.15,.9,sh)), edge = smoothstep(0.,.1,go)*smoothstep(1.,.9,go);
-    float nr; field(seed(id,h),nr); float a = max(lit*sh*(.6 + 1.8*exp(-nr*nr/.09)), rider*edge*.95*(1.-sh)); return vec4(u, uR*mix(.1,.135,sh)*mix(.75,1.25,g.x), uR*mix(.0115,.017,sh)*mix(.8,1.2,g.w), a); }
+    float lit = layer == 0 ? 1. : 0., crowd = smoothstep(.75,1.7,wob(seed(id,h)*.5,.4).y), rider = step(1.-min(uCarry*(.015 + 4.*crowd),.9), hash4(id+91).x*.8+g.x*.2), go0 = fract(h.w*.16 + float(layer)*mix(.035,.055,h.x) + (g.y-.5)*.02 + uFlow*mix(.92,1.08,h.z)), go = uDom > 0. ? go0 : 1.-go0, u = mix(go,.5,smoothstep(.15,.9,sh)), edge = smoothstep(0.,.1,go)*smoothstep(1.,.9,go);
+    if (float(id) >= uShell) lit = 0.; float a = max(lit*sh*(.55 + .5*min(knot(seed(id,h)),3.)), rider*edge*1.05*(1.-sh)); return vec4(u, uR*mix(.1,.135,sh)*mix(.75,1.25,g.x), uR*mix(.0115,.017,sh)*mix(.8,1.2,g.w), a); }
   `;
   return { shape, uniforms };
 }

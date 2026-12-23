@@ -1,10 +1,10 @@
 // A beating heart, traced as a solid: two ventricles, two atria, the aorta's arch, the lung artery crossing in front, the great veins.
 // The beat runs as it really does: atria first, then the ventricles wring from the tip. Tap a rhythm and it follows; pull it open to see inside.
 import * as THREE from 'three';
-import { damp, clamp, Spring } from '../kit/common.js';
+import { damp, clamp, Spring, GLSL_NOISE } from '../kit/common.js';
 import { GLSL_ROOM, roomUniforms, roomUpdate } from '../kit/roomtex.js';
 const E = .125, V = (...a) => new THREE.Vector3(...a);
-const FRAG = `precision highp float; ${GLSL_ROOM} uniform vec3 uEye; uniform mat4 uMV,uPr; uniform float uA,uVe,uO,uTm,uPxl; uniform vec4 uF[5]; uniform vec4 uW; varying vec3 p;
+const FRAG = `precision highp float; ${GLSL_ROOM} ${GLSL_NOISE} uniform vec3 uEye; uniform mat4 uMV,uPr; uniform float uA,uVe,uO,uTm,uPxl; uniform vec4 uF[5]; uniform vec4 uW; varying vec3 p;
 float smin(float a,float b,float k){ float h=max(k-abs(a-b),0.)/k; return min(a,b)-h*h*h*k/6.; } float smax(float a,float b,float k){ return -smin(-a,-b,k); }
 float ell(vec3 q,vec3 r){ float k=length(q/r); return k*(k-1.)/max(length(q/(r*r)),1e-4); }
 float cap(vec3 q,vec3 a,vec3 b,float ra,float rb){ vec3 d=b-a; float h=clamp(dot(q-a,d)/dot(d,d),0.,1.); return length(q-a-d*h)-mix(ra,rb,h); }
@@ -23,19 +23,20 @@ vec2 map(vec3 q){ float side=0.; vec2 r=vec2(1.,0.); vec3 q0=q;
  for(int i=0;i<5;i++) if(uF[i].w>0.){ vec3 d=q-uF[i].xyz; float l=length(d); q-=d/max(l,1e-4)*-.0; }
  float m=muscle(q,0.),a=atria(q,0.); float body=smin(m,a,.0055); vec2 v=vess(q); float art=v.x; r=vec2(smin(body,art,.0035),art<body+.0005?v.y:0.);
  float cor=1e3; if(m<.004&&m<a){ float w=coron(q); float ra=clamp((q.y+.075)/.09,.25,1.); r.x-=.0013*ra*exp(-w*w*220.); }
- r.x+=.00035*sin(q.x*210.+q.y*340.)*sin(q.z*260.-q.y*150.);
  if(uO>.01){ float in1; { vec3 a1=q-vec3(.013,-.012,-.002); a1.xy=rot(-.42)*a1.xy; float s=1.-.30*uVe; in1=ell(a1,vec3(.0215*s,.040,.0205*s)); vec3 b1=q-vec3(-.019,-.004,.018); b1.xy=rot(-.62)*b1.xy; in1=min(in1,ell(b1,vec3(.0205*s,.034,.0165*s))); in1=min(in1,atria(q,-.0042)); in1=min(in1,v.x+.0024); in1+=.0016*sin(q.y*430.+q.x*300.)*sin(q.z*380.+q.x*210.); }
   float cut=q.z-mix(.060,.004+.10*q.x,uO); float hol=-in1; if(hol>r.x-.0002) r=vec2(hol,4.); if(cut>r.x){ r=vec2(cut,in1<.0025?4.:5.); } }
  for(int i=0;i<5;i++) if(uF[i].w>0.) r.x=smax(r.x,-(length(q0-uF[i].xyz)-uF[i].w-.002),.012);
  if(uW.w>=0.){ float d=distance(q0,uW.xyz)-uW.w*.26; r.x+=.0016*cos(d*260.)*exp(-d*d*2500.)*exp(-uW.w*4.); } return r; }
+// strands of muscle: long along the wall, thin across it; too thin for the picture = gone
+float strand(vec3 q,float w){ float u=dot(q,vec3(.58,.74,.34)), a=dot(q,vec3(.60,-.67,.43)), b=dot(q,vec3(-.55,.05,.83)); float k1=1.-smoothstep(.12,.40,w*300.), k2=1.-smoothstep(.12,.40,w*760.); return gnoise(vec3(u*300.+3.*gnoise(q*60.),a*34.,b*46.))*k1+.45*gnoise(vec3(u*760.,a*80.,b*90.))*k2; }
 vec3 nor(vec3 q){ vec2 e=vec2(.0005,-.0005); return normalize(e.xyy*map(q+e.xyy).x+e.yyx*map(q+e.yyx).x+e.yxy*map(q+e.yxy).x+e.xxx*map(q+e.xxx).x); }
 void main(){ vec3 ro=uEye,rd=normalize(p-uEye); vec3 m=1./rd,n=m*ro,k=abs(m)*${E.toFixed(3)}; float tN=max(max(-n.x-k.x,-n.y-k.y),-n.z-k.z),tF=min(min(-n.x+k.x,-n.y+k.y),-n.z+k.z),t=max(tN,0.),mnd=1.; vec2 d=vec2(1.); vec3 q;
  for(int i=0;i<90;i++){ q=ro+rd*t; d=map(q); mnd=min(mnd,max(d.x,0.)/t); if(d.x<.00025||t>tF) break; t+=d.x*.72; } if(t>tF&&mnd>uPxl) discard; float cov=t>tF?1.-smoothstep(0.,uPxl,mnd):1.;
- vec3 N=nor(q); mat3 W=mat3(uMV); vec3 nv=normalize(W*N),v=normalize(-(uMV*vec4(q,1.)).xyz); float f=1.-max(dot(nv,v),0.),ao=clamp(map(q+N*.008).x/.008,0.,1.)*.6+.4*clamp(map(q+N*.02).x/.02,0.,1.);
- float id=d.y; vec3 base; float fib=.5+.5*sin(q.y*520.+q.x*380.+6.*sin(q.z*90.+q.x*60.)), fat=0.; if(id<.5){ base=mix(vec3(.42,.040,.030),vec3(.62,.10,.070),fib*.6); float w=coron(q); float mu=muscle(q,0.); if(mu<atria(q,0.)){ float c=exp(-w*w*220.); base=mix(base,vec3(.75,.05,.04),c*.8); fat=exp(-w*w*26.)*(1.-c)*.75; fat*=.6+.4*sin(q.x*600.)*sin(q.y*560.); base=mix(base,vec3(.95,.62,.26),fat*.6); } else base=mix(base,vec3(.55,.09,.10),.5); }
+ vec3 N=nor(q); float id=d.y, pw=t*uPxl*.7; { float rough=id<.5||id>3.5?1.:.35, s0=strand(q,pw); vec3 g=vec3(strand(q+vec3(.0005,0.,0.),pw),strand(q+vec3(0.,.0005,0.),pw),strand(q+vec3(0.,0.,.0005),pw))-s0; g-=N*dot(g,N); N=normalize(N-g*rough*1.1); } mat3 W=mat3(uMV); vec3 nv=normalize(W*N),v=normalize(-(uMV*vec4(q,1.)).xyz); float f=1.-max(dot(nv,v),0.),ao=clamp(map(q+N*.008).x/.008,0.,1.)*.6+.4*clamp(map(q+N*.02).x/.02,0.,1.);
+ vec3 base; float fib=clamp(.5+1.1*strand(q,pw),0.,1.), fat=0., blot=gnoise(q*48.); if(id<.5){ base=mix(vec3(.25,.014,.013),vec3(.50,.055,.040),clamp(fib*.75+blot*.45,0.,1.)); float w=coron(q); float mu=muscle(q,0.); if(mu<atria(q,0.)){ float c=exp(-w*w*220.); base=mix(base,vec3(.75,.05,.04),c*.8); fat=exp(-w*w*26.)*(1.-c)*.75; fat*=smoothstep(-.22,.30,gnoise(q*190.)+.5*blot); base=mix(base,vec3(.86,.56,.24),fat*.75); } else base=mix(base,vec3(.42,.055,.060),.5); }
  else if(id<1.5) base=vec3(.80,.12,.075); else if(id<2.5) base=vec3(.25,.18,.52); else if(id<3.5) base=vec3(.13,.17,.46); else if(id<4.5) base=vec3(.55,.055,.05); else base=vec3(.70,.16,.12)*(.85+.25*fib);
- float dl=dot(nv,uKeyDir); vec3 wrap=clamp((vec3(dl)+vec3(.55,.18,.12))/vec3(1.55,1.18,1.12),0.,1.); base*=base*.55+.45; vec3 c=base*(uKey*wrap*1.05+uAmb*.75+.05)*mix(.22,1.,ao); float pulse=uVe*.6+uA*.25; c+=base*vec3(1.,.35,.25)*(pow(1.-f,1.5)*(.08+.85*pulse)); c+=vec3(1.,.20,.12)*pow(f,2.4)*(.10+.30*pulse); if(id>3.5&&id<4.5) c+=vec3(1.,.16,.07)*(.25+.9*pulse)*ao;
- vec3 r=reflect(-v,nv); c+=roomEnv(r,.22)*(.07+.7*pow(f,4.))*ao*1.6; for(int i=0;i<5;i++) if(uF[i].w>0.){ float g=distance(q,uF[i].xyz)-uF[i].w; c+=vec3(1.,.4,.25)*exp(-g*g*9000.)*.6; } gl_FragColor=vec4(c*cov,cov); vec4 cp=uPr*uMV*vec4(q,1.); gl_FragDepth=clamp(cp.z/cp.w*.5+.5,0.,1.); }`;
+ float dl=dot(nv,uKeyDir); vec3 wrap=clamp((vec3(dl)+vec3(.55,.18,.12))/vec3(1.55,1.18,1.12),0.,1.); base*=base*.55+.45; vec3 c=base*(uKey*wrap*1.05+uAmb*.75+.05)*mix(.22,1.,ao); float pulse=uVe*.6+uA*.25; c+=base*vec3(1.,.35,.25)*(pow(1.-f,1.5)*(.08+.85*pulse)); c+=vec3(1.,.20,.12)*pow(f,2.4)*(.05+.22*pulse); if(id>3.5&&id<4.5) c+=vec3(1.,.16,.07)*(.25+.9*pulse)*ao;
+ vec3 r=reflect(-v,nv); c+=roomEnv(r,.6)*(.055+.75*pow(f,4.))*ao*1.5; { vec3 hv=normalize(v+uKeyDir), h2=normalize(v+normalize(vec3(-.5,.55,.65))); c+=(uKey+.15)*(pow(max(dot(nv,hv),0.),160.)*2.2+pow(max(dot(nv,hv),0.),22.)*.12)*ao+vec3(.8,.9,1.)*pow(max(dot(nv,h2),0.),240.)*.8*ao; } for(int i=0;i<5;i++) if(uF[i].w>0.){ float g=distance(q,uF[i].xyz)-uF[i].w; c+=vec3(1.,.4,.25)*exp(-g*g*9000.)*.6; } gl_FragColor=vec4(c*cov,cov); vec4 cp=uPr*uMV*vec4(q,1.); gl_FragDepth=clamp(cp.z/cp.w*.5+.5,0.,1.); }`;
 export default {
   id: 'heart', name: 'Heart', family: 'useful', blurb: 'Tap a rhythm and it follows', color: 0xff5a4a, radius: .088, body: 'float', hover: .15,
   create(ctx) {

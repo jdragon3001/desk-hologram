@@ -128,7 +128,7 @@ export function createTouch(ctx) {
   // ---- holding ------------------------------------------------------------------------------------------
   const point = (g, o) => o.copy(g.mode === 'pinch' ? g.s.h.pinch.pos : g.s.h.palm.pos);
   function wants(B, S, s, t) {
-    if (s.holding && s.holding !== B) return null; const h = s.h, R = B.radius, P = h.palm; if (t - s.odd < .7 || t - s.born < .07 || (!S.grips.length && t - S.letGo < (S.thrown ? .5 : .8))) return null;   // just let go: fingers may brush together
+    if (s.holding && s.holding !== B) return null; const h = s.h, R = B.radius, P = h.palm; if (t - s.odd < .7 || t - s.born < .07 || (!S.grips.length && t - S.letGo < (S.thrown ? .5 : S.brief ? .25 : .8))) return null;   // just let go: fingers may brush together
     const near = (o, reach) => S.grips.length > 0 ||  t - o.t < .28 || (t - o.t < 1.2 && o.p.distanceTo(B.pos) < R + reach + .04);           // it closed here, not on the way here
     if (s.carry < .4 || S.grips.length) {                                  // a hand that was closed all along is carrying something else
     const pg = h.pinch.strength > F.pinchOn ? gap(B, h.pinch.pos, 0) : 9; if (pg < -.012 && h.pinch.strength > .85 && s.work < .3) s.inIt ??= t; else if (pg > 0) s.inIt = null;   // fingers shut deep inside it for a while: meant, even if the closing was not seen
@@ -160,7 +160,7 @@ export function createTouch(ctx) {
   function drop(B, S, g, t, lost) {
     S.grips.splice(S.grips.indexOf(g), 1); g.s.holding = null; g.s.carry = 0; g.s.pinchOpen.t = g.s.gripOpen.t = -9;
     if (S.grips.length) { const k = S.grips[0]; endStretch(B, S, k.s.h); point(k, k.last); k.off.copy(B.pos).sub(k.last).clampLength(0, B.radius); k.q.copy(B.quat); frameOf(k.s.h, k.hq); k.sm.copy(k.hq); B.held.mode = k.mode; B.held.hands = [k.s.h]; return; }
-    B.held = null; S.letGo = t; S.thrown = false; S.quiet = t + .45; S.poked.set(g.s.id, t + .4); const v = V(), sp = speedOf(g, t, v) * .86; v.multiplyScalar(.86); a.copy(B.pos).sub(ctx.camera?.position ?? a.set(0, 0, 0)).normalize(); const vz = v.dot(a), sure = Math.hypot(Math.sqrt(Math.max(0, sp * sp - vz * vz)), Math.max(0, Math.abs(vz) - F.depthDoubt));   // speed along the line of sight is mostly noise until it is large
+    B.held = null; S.letGo = t; S.thrown = false; S.brief = t - g.at < .45; S.quiet = t + .45; S.poked.set(g.s.id, t + .4); const v = V(), sp = speedOf(g, t, v) * .86; v.multiplyScalar(.86); a.copy(B.pos).sub(ctx.camera?.position ?? a.set(0, 0, 0)).normalize(); const vz = v.dot(a), sure = Math.hypot(Math.sqrt(Math.max(0, sp * sp - vz * vz)), Math.max(0, Math.abs(vz) - F.depthDoubt));   // speed along the line of sight is mostly noise until it is large
     if (sure > F.throwAt && g.mode !== 'cup' && t - g.at > .1) S.thrown = true, emit('throw', B, { hand: g.s.h, vel: v, dir: v.clone().normalize(), amount: sp, angVel: V() });
     else if (g.mode === 'cup' && sp > 1 && v.y > .5) emit('throw', B, { hand: g.s.h, vel: v, dir: v.clone().normalize(), amount: sp, angVel: V() });
     else emit('release', B, { hand: g.s.h, vel: v, amount: sp, lost });

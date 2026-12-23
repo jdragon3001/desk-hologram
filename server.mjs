@@ -1,5 +1,5 @@
 // Static server + small JSON hooks. Usage: node server.mjs [port]
-import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
+import http from 'node:http'; import { execFileSync } from 'node:child_process'; import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
 const root = path.dirname(fileURLToPath(import.meta.url)), port = +(process.argv[2] || process.env.PORT || 5140);
 const mime = { html:'text/html', js:'text/javascript', mjs:'text/javascript', css:'text/css', json:'application/json', wasm:'application/wasm', png:'image/png', jpg:'image/jpeg', svg:'image/svg+xml', mp4:'video/mp4', mov:'video/quicktime', webm:'video/webm', glb:'model/gltf-binary', task:'application/octet-stream' };
 const routes = [];  // other tracks add: export default function(route){ route('POST','/api/x', async(req,res,url)=>{}) } in server/*.mjs
@@ -17,6 +17,8 @@ http.createServer(async (req, res) => {
   if (r) { try { await r.f(req, res, url); } catch (e) { console.error(e); if (!res.headersSent) res.writeHead(500, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: String(e.message || e) })); } return; }
   let f = path.normalize(path.join(root, decodeURIComponent(url.pathname))); if (!(f === root || f.startsWith(root + path.sep)) || f.includes('/.')) { res.writeHead(403); return res.end(); }
   if (url.pathname === '/') f = path.join(root, 'index.html');
+  // COMMITTED=src/render,src/touch: serve those folders as last committed, so a test is not broken by someone's half-made edit
+  const rel = path.relative(root, f); if (/\.js$/.test(f) && (process.env.COMMITTED ?? '').split(',').some(d => d && rel.startsWith(d + '/'))) try { const b = execFileSync('git', ['show', 'HEAD:' + rel], { cwd: root, maxBuffer: 1e8 }); res.writeHead(200, { 'content-type': 'text/javascript' }); return res.end(b); } catch {}
   let st; try { st = fs.statSync(f); if (st.isDirectory()) throw 0; } catch { res.writeHead(404); return res.end('not found'); }
   const type = mime[path.extname(f).slice(1).toLowerCase()] || 'application/octet-stream', m = /bytes=(\d+)-(\d*)/.exec(req.headers.range || '');
   if (m) { const a = +m[1], b = m[2] ? +m[2] : st.size - 1; res.writeHead(206, { 'content-type': type, 'content-range': `bytes ${a}-${b}/${st.size}`, 'accept-ranges': 'bytes', 'content-length': b - a + 1 }); return fs.createReadStream(f, { start: a, end: b }).pipe(res); }

@@ -9,14 +9,17 @@ One camera sees a fingertip to about 1 mm sideways and to centimetres along the 
 
 ## Placement (solve.js)
 All 21 distances are solved together from known bone lengths, a stiff palm and a softly believed tracker depth. On rendered hands with known size the old
-method missed the palm by 53 mm (half of frames) and 111 mm (90%); this one by 6 and 15; the fingertip 11 and 31 (M, flattering: that mesh has our own proportions).
+method missed the palm by 53 mm (half of frames) and 111 mm (90%). Fingertip depth now: 13 mm (half) and 35 mm (90%) at 0.5 m, 40-100 mm at 0.75 m, because it grows with
+the square of the distance (M). A regression on the pose did not improve it on unseen tries, so this is the floor of one camera with this tracker.
+Bone lengths (bones.js) are the mean of the tracker's own hand shape on films of real people and the MakeHuman skeleton. The first table had the knuckles 1 cm too near the wrist and the first
+finger bones 40% too long. A real thumb stays 40-50 mm from the index tip in an open hand (M, films); the made-up hand now does too.
 
 ## Finding the hand (worker.js)
 The palm finder sees the whole picture at 192 pixels, so a pointing hand across the desk is about 12 pixels. On rendered pokes the old worker found it in 47% of frames,
 on typing hands in 0% (M). Now the square around the hologram is also searched, enlarged, in the same worker; the whole picture only as often as needed.
 
 ## Contact
-- Nearness from 15 cm (S: Meta 15 cm). Contact at 3 mm looking 18 ms ahead, ends 12 mm out; 10 mm forgiven along the line of sight.
+- Nearness from 15 cm (S: Meta 15 cm). Contact at 3 mm looking 35 ms ahead (it makes up part of the camera's delay), ends 12 mm out; 10 mm forgiven along the line of sight.
 - A busy hand (at the desk, or closed around something for .25 s) must be 12 mm inside before it counts.
 
 ## Poke, swipe, tap
@@ -27,9 +30,11 @@ on typing hands in 0% (M). Now the square around the hologram is also searched, 
 
 ## Hold, stretch, throw
 - Closing is judged kindly (the first 12 mm of thumb-to-finger distance along the view are forgiven); letting go by the plain distance, against the tightest recent pinch.
+- A palm that flips between frames is a bad reading: it cannot hold for .7 s or poke for .4 s. A third hand is ignored for its first 1.2 s.
+- A palm that stays within 7 cm for .9 s, facing down, is working (typing, resting). It must leave before it can touch.
 - Fingers must close at the hologram, or stay shut well inside it for .22 s. A hand already shut for .4 s is carrying something and cannot take hold (except as the second hand).
 - After a release the same hologram cannot be taken for .8 s (.5 after a throw), so fingers that brush together do not catch it again.
-- Throw: line fit over .085 s, the fastest one within .16 s before the fingers opened, times .86 (the fastest of several noisy fits reads high; M). The first .18 m/s along the view do not count.
+- Throw: line fit over .085 s, the fastest one within .16 s before the fingers opened, times .86 (the fastest of several noisy fits reads high; M). In a fast move half-open fingers already count as open, after .03 s. The first .18 m/s along the view do not count.
 
 ## The scripted tries (tools/hands/try.mjs)
 A made-up hand goes through the measured noise, the app's filter, the touch engine and the host. Two scripts were changed because they were not natural, not to make them easier to pass:

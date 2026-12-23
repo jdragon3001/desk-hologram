@@ -27,7 +27,10 @@ export function createHost(ctx) {
       toWorld(v, o = V()) { return o.copy(v).multiplyScalar(this.scale).applyQuaternion(this.quat).add(this.pos); },
       dirToLocal(v, o = V()) { return o.copy(v).applyQuaternion(_q.copy(this.quat).invert()); } };
     host.home(b, b.pos); if (opt.pos) b.pos.copy(opt.pos);
-    b.group = new THREE.Group(); b.inst = await def.create(ctx, b); b.group.add(b.inst.object); ctx.scene.add(b.group); b.emitters = b.inst.emitters ?? [];
+    b.group = new THREE.Group(); b.inst = await def.create(ctx, b); b.group.add(b.inst.object);
+    // shaders compile off to the side first, so the picture never freezes while a new one arrives
+    if (host.bodies.length) await Promise.race([ctx.renderer.compileAsync(b.group, ctx.camera, ctx.scene).catch(() => {}), new Promise(r => setTimeout(r, 4000))]);
+    ctx.scene.add(b.group); b.emitters = b.inst.emitters ?? [];
     host.bodies.push(b); ctx.bus.emit('body-added', b); ctx.sound?.play?.('appear', { pos: b.pos, id }); return b;
   };
   host.remove = (b, now) => { if (now) { drop(b); } else b.leaving = true; };

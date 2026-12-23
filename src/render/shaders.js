@@ -45,7 +45,8 @@ void main(){
   if (fore > .5 || uHasBg < .5) n = fit(tDepth, vUv, z, uPx * mix(5., 3.5, fore), .02 + .03 * z);
   else n = fit(tBg, vUv, zb, vec2(1.6) / vec2(textureSize(tBg, 0)), .03 + .04 * zb);
   float tol = .012 + .016 * d, desk = uDeskOn * (1. - smoothstep(tol, tol * 3.5, abs(p.y - uDeskY))) * smoothstep(.3, .8, n.y + .12) * (1. - step(.5, fore));
-  if (desk > 0.) { vec3 r = uCamW * rayV(vUv); float zd = (uDeskY - uCamP.y) / min(r.y, -1e-4); d = mix(d, zd, desk); n = normalize(mix(n, vec3(0, 1, 0), desk)); }  // snap: a flat desk is flat
+  float snap = desk * (1. - smoothstep(tol, tol * 2.2, abs(p.y - uDeskY)));                       // a book on the desk keeps its own height, so a shadow falls on it once and in the right place
+  if (snap > 0.) { vec3 r = uCamW * rayV(vUv); float zd = (uDeskY - uCamP.y) / min(r.y, -1e-4); d = mix(d, zd, snap); n = normalize(mix(n, vec3(0, 1, 0), snap)); }
   o = vec4(n, d); o1 = vec4(desk, fore, max(smoothstep(.3, .7, hand), fore * .7), z);          // blurred before use: a mask with a hard edge would show as a line of light
 }`;
 
@@ -91,7 +92,7 @@ void main(){
 
 // The relit room at camera size
 export const ROOM = CAM + /* glsl */`
-uniform sampler2D tV, tClean, tLow, tLow2, tE, tS, tI, tG, tTop, tTopW, tMir, tMirB; uniform vec2 uPx; uniform sampler2D tAvg; uniform float uLight, uGloss, uPatch, uGridOn, uExpo; uniform vec4 uTop; uniform vec3 uTot;
+uniform sampler2D tV, tClean, tLow, tLow2, tE, tS, tI, tG, tTop, tMir, tMirB; uniform vec2 uPx; uniform sampler2D tAvg; uniform float uLight, uGloss, uPatch, uGridOn, uExpo; uniform vec4 uTop; uniform vec3 uTot;
 #define uRoomA texture(tAvg, vec2(.5))
  uniform mat4 uMirM; uniform float uDeskY; uniform vec4 uFoot;
 vec4 bilat(sampler2D t, vec2 uv, float z){                                                       // half size to full size without leaking over edges
@@ -107,14 +108,14 @@ void main(){
   vec3 k = vec3(.3333); float l0 = dot(C, k), hx = dot(texture(tClean, vUv + vec2(uPx.x, 0)).rgb - texture(tClean, vUv - vec2(uPx.x, 0)).rgb, k), hy = dot(texture(tClean, vUv + vec2(0, uPx.y)).rgb - texture(tClean, vUv - vec2(0, uPx.y)).rgb, k);
   float hp = (l0 - luma(texture(tLow, vUv).rgb)) / (l0 + luma(texture(tLow, vUv).rgb) + .01), rel = clamp(-dot(vec2(hx, hy), inf.xy) / (l0 + .02), -.5, .5) * 1.1;
   vec3 p = world(vUv, z); float patchK = 0.;
-  if (desk > .01 && uGridOn > .5) { vec2 t = (p.xz - uTop.xy) / uTop.z * vec2(.5, -.5) + .5; if (all(greaterThan(t, vec2(0.))) && all(lessThan(t, vec2(1.)))) { float day = smoothstep(.015, .16, luma(base)), d = 1. - exp(-texture(tTop, t).a * mix(7., 14., day)), wide = 1. - exp(-texture(tTopW, t).a * 5.); vec2 q = t * 2. - 1.;      // by day added light cannot show, so the shadow carries it
-    patchK = (1. - (1. - d * uPatch) * (1. - wide * .45 * day)) * desk * smoothstep(1., .72, length(q)); } }
-  float vis = e.a; vec3 add = alb * e.rgb * vis * (1. + rel) * (1. - patchK * .55) + s.rgb * (1. + hp * .8);
+  if (desk > .01 && uGridOn > .5) { vec2 t = (p.xz - uTop.xy) / uTop.z * vec2(.5, -.5) + .5; if (all(greaterThan(t, vec2(0.))) && all(lessThan(t, vec2(1.)))) { float day = smoothstep(.015, .16, luma(base)); vec2 q = t * 2. - 1.;                            // by day added light cannot show, so the shadow carries the presence
+    patchK = (1. - exp(-texture(tTop, t).a * mix(5., 8., day))) * uPatch * mix(.85, 1.1, day) * desk * smoothstep(1., .6, length(q)); } }
+  float vis = e.a; vec3 add = alb * e.rgb * vis * (1. + rel) * mix(1.5, 1., desk) + s.rgb * (1. + hp * .8);
   // varnish: a mirror image, blurred more the further the thing is from the wood, broken up by the grain
   if (desk > .01 && uGridOn > .5) { vec4 q = uMirM * vec4(p.x, uDeskY, p.z, 1.); vec2 mu = q.xy / q.w + vec2(hp * .006, hp * .012); vec3 vd = normalize(uCamP - p); float c = sat(vd.y), F = .04 + .96 * pow(1. - c, 5.);
     float up = smoothstep(0., .35, mu.y > 0. ? length(p.xz - uFoot.xy) / max(uFoot.z, .05) * .35 : 0.); vec3 r = mix(texture(tMir, mu).rgb, texture(tMirB, mu).rgb, .72 + .28 * up);
-    vec2 ed = smoothstep(vec2(0.), vec2(.06), mu) * smoothstep(vec2(0.), vec2(.06), 1. - mu); r = mix(r, luma(r) * uTot / max(luma(uTot), 1e-5), .45); r *= mix(vec3(1.), alb / max(luma(alb), .02), .35); add += r * F * uGloss * ed.x * ed.y * desk * clamp(1. + hp * 2.2, .3, 1.9) * mix(.35, 1., vis) * (1. - patchK * .5); }
-  add *= uLight; vec3 room = V * (1. - patchK * min(uLight, 1.)) * (1. - s.a) / uExpo;
+    vec2 ed = smoothstep(vec2(0.), vec2(.06), mu) * smoothstep(vec2(0.), vec2(.06), 1. - mu); r = mix(r, luma(r) * uTot / max(luma(uTot), 1e-5), .45); r *= mix(vec3(1.), alb / max(luma(alb), .02), .35); add += r * F * uGloss * ed.x * ed.y * desk * clamp(1. + hp * 2.2, .3, 1.9) * mix(.35, 1., vis) * exp(-pow(length(p.xz - uFoot.xy) / (uFoot.z * 1.7), 2.));      // a weak smear that dies away toward the viewer; the pool is the main light }
+  add *= uLight; add *= 1. - patchK * .8; vec3 room = V * (1. - patchK * min(uLight, 1.)) * (1. - s.a) / uExpo;
   o = vec4(room + add / (1. + add * .35), 1.);
 }`;
 
@@ -175,3 +176,6 @@ void main(){ vec3 d = uCamW * rayV(vUv), p; float t = d.y < 0. ? (uDeskY - uCamP
     c = vec3(.0045, .0042, .0058) + vec3(.034, .0165, .0095) * a + vec3(.0035, .006, .0125) * b; c *= .92 + .16 * fb(p.xy * 2.3); }
   vec2 q = vUv - .5; c *= 1. - .85 * dot(q, q); o = vec4(c, 1.); o1 = vec4(z, 0., 0., 1.);
 }`;
+
+// How much of the thing there is, seen from above: solid parts, and glowing lines and points too
+export const DENSITY = /* glsl */`uniform sampler2D tV; void main(){ float d = 0.; for (int y = 0; y < 2; y++) for (int x = 0; x < 2; x++) { vec4 c = texture(tV, vUv + (vec2(x, y) - .5) / 128.); d += min(c.a + .5 * luma(max(c.rgb, 0.)), 1.); } o = vec4(d * .25); }`;
