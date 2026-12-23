@@ -1,6 +1,6 @@
 // Which way of feeding the learning model sees the field of view best? tools/q node tools/room/fov.mjs
 import { open } from './lib.mjs';
-const P = [['/media/truth/rooms/daylight-desk', 'picture.png'], ['/media/truth/rooms/daylight-laptop', 'picture.png'], ['/media/truth/rooms/daylight-side', 'picture.png'], ['/media/truth/touch/t01-poke-laptop', 'clip.mp4', 'first'], ['/media/truth/touch/t02-pass-desk', 'clip.mp4', 'first'], ['/assets/stage', 'plate.png', 45]];
+const P = [['/media/truth/rooms/daylight-desk', 'picture.png'], ['/media/truth/rooms/daylight-laptop', 'picture.png'], ['/media/truth/rooms/daylight-side', 'picture.png'], ['/media/truth/touch/t01-poke-laptop', 'clip.mp4', 'first'], ['/media/truth/touch/t02-pass-desk', 'clip.mp4', 'first'], ['/assets/stage', 'stage.png', 45]];
 const o = await open('test/blank.html', { port: 5142 });
 const r = await o.page.evaluate(async P => { const { load, run } = await import('/src/room/models.js'), out = []; const moge = await load('moge'), foc = await load('dp2focal').catch(() => null);
   for (const [D, f, x] of P) try { let src, w, h; if (/mp4/.test(f)) { src = document.createElement('video'); src.muted = true; src.src = D + '/' + f; await new Promise((a, b) => { src.onseeked = a; src.onerror = b; src.onloadeddata = () => src.currentTime = .1; }); w = src.videoWidth; h = src.videoHeight; } else { src = await createImageBitmap(await (await fetch(D + '/' + f)).blob()); w = src.width; h = src.height; }

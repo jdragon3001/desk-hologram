@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { get } from './registry.js';
 const V = () => new THREE.Vector3(), Q = () => new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), clamp = THREE.MathUtils.clamp, damp = THREE.MathUtils.damp;
-const _a = V(), _b = V(), _c = V(), _q = Q(), _q2 = Q(), _m = new THREE.Matrix4();
+const _h = V(), _h2 = V(), _a = V(), _b = V(), _c = V(), _q = Q(), _q2 = Q(), _m = new THREE.Matrix4();
 const noise = (s, t) => Math.sin(t * .53 + s * 7.1) * .5 + Math.sin(t * .31 + s * 13.7) * .3 + Math.sin(t * .97 + s * 3.3) * .2;
 let nid = 1;
 export function createHost(ctx) {
@@ -12,7 +12,10 @@ export function createHost(ctx) {
   host.home = (b, out) => {
     const s = ctx.room?.spot, desk = ctx.room?.desk; out.copy(b.home ?? s?.pos ?? _a.set(0, -.05, -.65));
     if (!b.home && s?.mode === 'desk' && desk) out.y = desk.y + b.hover * b.scale;
-    if (b.slot) out.add(b.slot); return out;
+    if (b.slot) out.add(b.slot);
+    // stay whole inside the picture: lower it first (never into the desk), then further away
+    if (!b.home) { const c = ctx.camera, r = b.radius * 1.12, ty = Math.tan(c.fov * Math.PI / 360) * .95, low = desk ? desk.y + b.radius * .9 : -9; for (let i = 0; i < 3; i++) { _h.copy(out).applyMatrix4(c.matrixWorldInverse); const over = _h.y + r - ty * -_h.z; if (over <= 0) break; const drop = Math.min(over, Math.max(0, out.y - low)); out.y -= drop; if (drop < over - 1e-4) { _h2.copy(out).sub(c.position); _h2.y = 0; out.addScaledVector(_h2.normalize(), Math.min(.12, (over - drop) / ty)); } } }
+    return out;
   };
   host.setKind = (b, id) => { if (!host.kinds[id] || b.bodyKind === id) return; b.kindState?.dispose?.(); b.kindState = null; b.bodyKind = id; b.vel.set(0, 0, 0); b.free = 0; };
   /** put a body somewhere: 'desk' (over the table), 'air' (in front of you), 'palm' (comes to your open hand) */

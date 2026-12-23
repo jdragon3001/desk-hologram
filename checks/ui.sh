@@ -1,3 +1,4 @@
 #!/bin/zsh
 # The page as a person uses it, with every camera control of the room view.
-cd ${0:A:h:h}; tools/q node tools/ui/page.mjs
+cd ${0:A:h:h}; tools/q node tools/ui/page.mjs || exit 1
+tools/q node tools/ui/late.mjs || exit 1
