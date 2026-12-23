@@ -11,3 +11,7 @@ vendor/models/
 video/third_party/
 out/truth/
 photo3d/src/
+out/c7/**/*.pkl
+out/c7/**/*.npz
+out/c7/**/*.bin
+out/c7/**/*.mp4
