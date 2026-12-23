@@ -114,7 +114,7 @@ void main(){
   // varnish: a mirror image, blurred more the further the thing is from the wood, broken up by the grain
   if (desk > .01 && uGridOn > .5) { vec4 q = uMirM * vec4(p.x, uDeskY, p.z, 1.); vec2 mu = q.xy / q.w + vec2(hp * .006, hp * .012); vec3 vd = normalize(uCamP - p); float c = sat(vd.y), F = .04 + .96 * pow(1. - c, 5.);
     float up = smoothstep(0., .35, mu.y > 0. ? length(p.xz - uFoot.xy) / max(uFoot.z, .05) * .35 : 0.); vec3 r = mix(texture(tMir, mu).rgb, texture(tMirB, mu).rgb, .72 + .28 * up);
-    vec2 ed = smoothstep(vec2(0.), vec2(.06), mu) * smoothstep(vec2(0.), vec2(.06), 1. - mu); r = mix(r, luma(r) * uTot / max(luma(uTot), 1e-5), .45); r *= mix(vec3(1.), alb / max(luma(alb), .02), .35); add += r * F * uGloss * ed.x * ed.y * desk * clamp(1. + hp * 2.2, .3, 1.9) * mix(.35, 1., vis) * exp(-pow(length(p.xz - uFoot.xy) / (uFoot.z * 1.7), 2.));      // a weak smear that dies away toward the viewer; the pool is the main light }
+    vec2 ed = smoothstep(vec2(0.), vec2(.06), mu) * smoothstep(vec2(0.), vec2(.06), 1. - mu); r = mix(r, luma(r) * uTot / max(luma(uTot), 1e-5), .45); r *= mix(vec3(1.), alb / max(luma(alb), .02), .35); add += r * F * uGloss * ed.x * ed.y * desk * clamp(1. + hp * 2.2, .3, 1.9) * mix(.35, 1., vis) * exp(-pow(length(p.xz - uFoot.xy) / (uFoot.z * 1.7), 2.));      } // a weak smear that dies away toward the viewer; the pool is the main light
   add *= uLight; add *= 1. - patchK * .8; vec3 room = V * (1. - patchK * min(uLight, 1.)) * (1. - s.a) / uExpo;
   o = vec4(room + add / (1. + add * .35), 1.);
 }`;

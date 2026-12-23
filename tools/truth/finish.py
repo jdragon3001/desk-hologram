@@ -33,7 +33,10 @@ def join(plate, x, soft=14):
     lp, lx = (np.log(cv2.GaussianBlur(np.maximum(v, 0), (0, 0), 1.5) + .004) for v in (plate, x)); d = cv2.GaussianBlur(cv2.dilate(np.abs(lp - lx).max(2), np.ones((5, 5))), (0, 0), 2); d = np.clip((d - .008) / .05, 0, 1); w = (w * d * d * (3 - 2 * d))[..., None]
     return cv2.resize(plate * (1 - w) + x * w, (1280, 720), interpolation=cv2.INTER_CUBIC)
 def touch(name):
-    d = f'{RAW}/{name}'; J = json.load(open(d + '/truth.json')); n = J['frames']; o = f'{PUB}/touch/{name}'; os.makedirs(o, exist_ok=True); noise = dict(a=2e-6, b=1.2e-4, blur=.55, black=.002); rng = np.random.default_rng(1)
+    d = f'{RAW}/{name}'; J = json.load(open(d + '/truth.json')); n = J['frames']; have = len([x for x in os.listdir(d + '/b') if x[4:] == '.exr']); o = f'{PUB}/touch/{name}'; os.makedirs(o, exist_ok=True); noise = dict(a=2e-6, b=1.2e-4, blur=.55, black=.002); rng = np.random.default_rng(1)
+    if have < n:          # the end was left out on purpose (`stop` in touch.py): cut the truth to match
+        cut = lambda v: v[:have] if isinstance(v, list) and len(v) == n else {k: cut(x) for k, x in v.items()} if isinstance(v, dict) else v
+        J.update({k: cut(J[k]) for k in ('hands', 'ball')}, frames=have, contacts=[e for e in J['contacts'] if e['t'] < have / J['fps']]); n = have
     enc = encoder(o + '/clip.part.mp4', 1280, 720, J['fps']); plate = rgb(d + '/plate.exr').astype(np.float32)
     for f in range(n): enc.stdin.write(webcam(join(plate, rgb(f'{d}/b/{f:04d}.exr').astype(np.float32), 90 if 'desk' in name else 14), J['exposure'], rng, **noise).tobytes())
     enc.stdin.close(); assert enc.wait() == 0; os.replace(o + '/clip.part.mp4', o + '/clip.mp4')
@@ -72,7 +75,7 @@ def trackcheck(name):
         g = cv2.cvtColor(im, cv2.COLOR_BGR2GRAY)
         if prev is not None:
             q, st, _ = cv2.calcOpticalFlowPyrLK(prev, g, (T[:, f - 1] - .5).reshape(-1, 1, 2), None, winSize=(41, 41), maxLevel=4); e = np.linalg.norm(q[:, 0] + .5 - T[:, f], axis=1); err += [x for x, a, b, c in zip(e, st[:, 0], Vz[:, f], Vz[:, f - 1]) if a and b and c]
-        if f in (5, 120, 235): v = im.copy(); [cv2.circle(v, (int(x), int(y)), 9, (0, 255, 0) if s else (0, 0, 255), 2) for (x, y), s in zip(T[:, f], Vz[:, f])]; F0.append(cv2.resize(v, (960, 540)))
+        if f in (3, 45, 87): v = im.copy(); [cv2.circle(v, (int(x), int(y)), 9, (0, 255, 0) if s else (0, 0, 255), 2) for (x, y), s in zip(T[:, f], Vz[:, f])]; F0.append(cv2.resize(v, (960, 540)))
         prev = g
     cv2.imwrite(f'{RAW}/{name}-check.jpg', np.vstack(F0)); print(f'{name}: found flow against true track, per frame: median {np.median(err):.3f} px, 95% {np.percentile(err, 95):.3f} px, n {len(err)}')
 def planecheck(name):

@@ -10,7 +10,7 @@ Blender 5.3 Cycles. People: MakeHuman CC0 mesh, skins and clothes. Rooms and pro
 - `exposure`, `noise {a, b, blur, black}`: picture = sRGB(shoulder(x)), x = linear·exposure after a lens blur of `blur` px, plus grain with variance a + b·x (linear), lifted by `black`. shoulder(x) = x below .7, else .7 + .3(1 - exp(-(x - .7)/.3)).
 - Frame f is at time f / fps; joints, depth and pose are at the middle of its shutter (`shutter` seconds).
 
-## A. touch/<name>/ : clip.mp4 (1280x720, 30 fps), truth.json, depth.bin and mask.bin (640x360)
+## A. touch/<name>/ : clip.mp4 (1280x720, 30 fps, rendered at 960x540 and enlarged), truth.json, depth.bin and mask.bin (640x360)
 An invisible ball is stored, never rendered.
 - `ball {radius, home, centre[frame]}`: rests at `home`; while held it rides with the hand, after a throw it flies straight.
 - `hands.right|left.joints[frame][21]` MediaPipe order (the person's true side; a tracker that expects a mirrored selfie will name them the other way round). `palm {pos, normal}[frame]`.
@@ -25,7 +25,7 @@ An invisible ball is stored, never rendered.
 ## C. light/<room>/ : `empty` = no person, `hand` = a hand beside the ball
 `{empty|hand}-{off|on|unit}.exr` linear, `-{off|on}.png` display, `-depth.bin`, `-mask.bin` (1280x720), `-albedo.png`. `ball {radius .1, home, color, radiance, intensity}`: 0.16 m above the desk, seen by surfaces and reflections, not by the camera, casts no shadow of its own. on = off + unit·radiance·color exactly, so any colour or power can be made from `unit`. (The flat files in light/ belong to the light track.)
 
-## D. move/<name>/ : clip.mp4 (1920x1080, 30 fps, 8 s, handheld), depth.bin (960x540, every 10th frame), truth.json
+## D. move/<name>/ : clip.mp4 (1920x1080, 30 fps, 3 s, handheld, rendered at 960x540 and enlarged), depth.bin (960x540, every 10th frame), truth.json
 `path[frame] {pos, quat}`; the first camera is the origin. `points[6] {world, px[frame], visible[frame]}`: spots on the desk top with exact pixels.
 
 ## Make more

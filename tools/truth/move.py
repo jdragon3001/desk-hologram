@@ -2,10 +2,10 @@
 import sys, os, json, math; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bpy, numpy as np, common as C, rooms as R
 from mathutils import Matrix, Vector
-W, H, FPS, NF = 1920, 1080, 30, 240
+W, H, FPS, NF = 1920, 1080, 30, 90
 # way: camera positions, targets (room frame) spread evenly over the 8 s; shake: metres / degrees; shutter in frames
 CL = {
-    'm1-arc-daylight': dict(room='daylight', fov=42, way=[(-.75, -.85, .62), (-.2, -1.0, .58), (.35, -.95, .55), (.75, -.75, .60)], look=[(0, .05, .05), (.02, .05, .05), (.0, .02, .05), (-.05, .05, .05)], shake=(.006, .35), shutter=.3),
+    'm1-arc-daylight': dict(room='daylight', fov=42, way=[(-.6, -.9, .60), (-.25, -.98, .57), (.1, -.95, .54), (.4, -.88, .56)], look=[(0, .05, .05), (.02, .05, .05), (.0, .02, .05), (-.03, .05, .05)], shake=(.006, .35), shutter=.3),
     'm2-push-evening': dict(room='evening', fov=43, way=[(.3, -1.25, .75), (.15, -1.0, .62), (0, -.75, .5), (-.12, -.55, .42)], look=[(0, .1, .1), (0, .1, .08), (-.05, .12, .06), (-.08, .15, .05)], shake=(.008, .5), shutter=.5),
     'm3-side-kitchen': dict(room='kitchen', fov=41, way=[(-.9, -.9, .7), (-.35, -.95, .66), (.2, -.9, .72), (.6, -.95, .66)], look=[(-.4, .2, .05), (-.1, .15, .05), (.2, .15, .05), (.35, .2, .05)], shake=(.010, .7), shutter=.35),
     'm4-orbit-red': dict(room='red', fov=44, way=[(1.25, -.35, .6), (.95, -.85, .62), (.35, -1.15, .6), (-.4, -1.1, .55)], look=[(0, .1, .05), (.0, .08, .06), (0, .08, .08), (0, .1, .05)], shake=(.007, .45), shutter=.5)}
@@ -24,9 +24,9 @@ if __name__ == '__main__':
     D = f'{C.ROOT}/out/truth/{name}'; os.makedirs(D + '/b', exist_ok=True); os.makedirs(D + '/t', exist_ok=True)
     if mode == 'preview':
         C.beauty(12); S.render.resolution_percentage = 27; S.view_settings.view_transform = 'Standard'; S.view_settings.exposure = math.log2(info['exposure']); i = S.render.image_settings; i.file_format = 'PNG'; i.color_depth = '8'
-        for k in range(6): S.frame_set(20 + 40 * k); S.render.filepath = f'/tmp/dh/pv/{name}_{k}.png'; bpy.ops.render.render(write_still=True)
+        for k in range(6): S.frame_set(8 + 15 * k); S.render.filepath = f'/tmp/dh/pv/{name}_{k}.png'; bpy.ops.render.render(write_still=True)
     elif mode == 'beauty':
-        C.beauty(spp, blur=c['shutter']); S.render.resolution_percentage = 75
+        C.beauty(spp, blur=c['shutter']); S.render.resolution_percentage = 50
         for f in range(NF):
             p = f'{D}/b/{f:04d}.exr'
             if not os.path.exists(p): S.frame_set(f + 1); C.render(p)
@@ -47,6 +47,6 @@ if __name__ == '__main__':
             for gap in (.35, .25, .15):
                 for i in order:
                     if len(pick) < 6 and seen[i] >= need and i not in pick and all(np.linalg.norm(pts[i] - pts[j]) > gap for j in pick): pick.append(i)
-        I = C.intrinsics(cam, W, H); J = dict(name=name, set='move', fps=FPS, frames=NF, clip='clip.mp4', camera=dict(**I), path=cams, room=C.room_truth(info, F), exposure=info['exposure'], shutter=c['shutter'] / FPS, depth=dict(file='depth.bin', w=960, h=540, type='uint16', unit='mm', every=10), points=[dict(world=C.rnd(F.p(pts[i])), px=[[round(x, 3) for x in p] for p, _ in tr[i]], visible=[int(v) for _, v in tr[i]]) for i in pick])
+        I = C.intrinsics(cam, W, H); J = dict(name=name, set='move', fps=FPS, frames=NF, clip='clip.mp4', camera=dict(**I), path=cams, room=C.room_truth(info, F), exposure=info['exposure'], shutter=c['shutter'] / FPS, depth=dict(file='depth.bin', w=960, h=540, type='uint16', unit='mm', every=10), points=[dict(world=C.rnd(F.p(pts[i])), px=[[round(float(x), 3) for x in p] for p, _ in tr[i]], visible=[int(v) for _, v in tr[i]]) for i in pick])
         json.dump(J, open(D + '/truth.json', 'w')); print('contacts: points', len(pick), 'seen', seen[pick].round(2).tolist()); C.truth_pass(960, 540)
         for f in range(0, NF, 10): S.frame_set(f + 1); C.render(f'{D}/t/{f:04d}.exr')

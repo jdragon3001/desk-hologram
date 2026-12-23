@@ -215,7 +215,10 @@ export function createTouch(ctx) {
     }
     const g = S.grips[0], H = B.held, h = g.s.h; if (S.two) endStretch(B, S, h);
     if (g.mode === 'cup') { g.off.y += (B.radius * .97 + .012 - g.off.y) * Math.min(1, 6 * dt); g.off.x *= Math.exp(-5 * dt); g.off.z *= Math.exp(-5 * dt); H.pos.copy(g.last).add(g.off); H.quat = null; }
-    else { g.sm.slerp(frameOf(h, q2), 1 - Math.exp(-14 * dt)); q.copy(g.hq).invert().premultiply(g.sm); H.quat ??= new Quaternion(); H.quat.copy(q).multiply(g.q); H.pos.copy(g.off).applyQuaternion(q).add(g.last); }
+    else { g.sm.slerp(frameOf(h, q2), 1 - Math.exp(-14 * dt)); q.copy(g.hq).invert().premultiply(g.sm); H.quat ??= new Quaternion(); H.quat.copy(q).multiply(g.q); a.copy(g.off).applyQuaternion(q);
+      // the camera knows depth badly: what it put wrong at the moment of gripping fades, so the hologram ends up between thumb and fingers
+      if (ctx.camera) { b.copy(g.last).sub(ctx.camera.position).normalize(); a.addScaledVector(b, -a.dot(b) * (1 - Math.exp(-2.5 * dt))); g.off.copy(a).applyQuaternion(q2.copy(q).invert()); }
+      H.pos.copy(a).add(g.last); }
   }
 
   // ---- signs made with the whole hand ----------------------------------------------------------------------

@@ -16,7 +16,6 @@ Shared basics for all: notices a finger before contact, answers within the same 
 | galaxy | energy | 60k-star spiral | swipe spins it; finger stirs a wake; pinch collapses a core flash |
 | blackhole | energy | lensing disc that bends the room behind | feeds on your finger's light: finger smears into the ring |
 | fire | energy | real-looking flame with embers | hand parts the flame; pinch snuffs to smoke; clap relights |
-| lightningjar | energy | storm in a mason jar | shake it for strikes; tap the glass where bolts gather |
 | engine | machine | running 4-stroke flat/inline engine, cutaway | two hands explode it into parts; finger on flywheel changes speed |
 | watch | machine | mechanical movement with beating balance | finger stops the balance; wind the crown |
 | robot | machine | tiny desk robot with eyes | looks at you, high-fives, wobbles when poked, falls asleep |
@@ -34,7 +33,7 @@ Shared basics for all: notices a finger before contact, answers within the same 
 | smoke | matter | fluid smoke with colour | hand stirs real swirls |
 | clock | useful | sculptural clock of the true time | twist to set a timer; poke for the date |
 | visualiser | useful | sculpture that is the music | finger is a filter: press to muffle, raise to brighten |
-| screen | useful | floating curved screen playing your video | grab the corners to size, swipe to seek, tap to pause |
+| screen | useful | heat glass: a curved pane that shows the live scene behind it by its warmth | look through it; your touch stays as a warm print and slowly cools |
 | text | useful | 3D light lettering you type | letters scatter and re-form in order |
 | heart | useful | beating anatomical-feeling heart | takes the rhythm you tap; opens to show chambers |
 | molecule | useful | real molecules (caffeine, DNA...) with vibrating bonds | pull an atom, bonds stretch; swipe for the next molecule |

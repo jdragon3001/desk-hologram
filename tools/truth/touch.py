@@ -14,8 +14,8 @@ CL = {}
 def clip(name, room, sec, view, human, script, **o): CL[name] = dict(room=room, sec=sec, view=view, human=human, script=script, **o)
 clip('t01-poke-laptop', 'daylight', 6, laptop(.48, .02), dict(sex='male', skin='young_caucasian_male', clothes='male_casualsuit01', hair='short02'),
      lambda r: dict(R=M.poke(r, 1, .2) + M.poke(r, 1, 2.1, side=(.1, .55, -.75), deep=.045, dwell=.3) + M.poke(r, 1, 4.0, side=(.75, .1, -.6), deep=.02, dwell=.08)))
-clip('t02-pass-desk', 'office', 6, desk((.0, -.08, .16), .08), dict(sex='female', skin='young_asian_female', clothes='female_elegantsuit01', hair='bob01', hand=-.3),
-     lambda r: dict(R=M.sweep(r, 1, .1, -(r + .075), y=.03, T=1.15) + M.sweep(r, 1, 1.75, r + .075, y=0, T=1.3, back=True) + M.sweep(r, 1, 3.6, 0, y=.0, T=1.5, x=.22) + [M.K(5.9, 'middle', (.05, .0, -(r + .10)), (-.2, .25, .95), (-.1, -1, .2), 'relaxed')]))
+clip('t02-pass-desk', 'office', 6,  desk((.0, -.08, .16), .08), dict(sex='female', skin='young_asian_female', clothes='female_elegantsuit01', hair='bob01', hand=-.3),
+     lambda r: dict(R=M.sweep(r, 1, .1, -(r + .075), y=.03, T=1.15) + M.sweep(r, 1, 1.75, r + .075, y=0, T=1.3, back=True) + M.sweep(r, 1, 3.6, 0, y=.0, T=1.5, x=.22) + [M.K(5.9, 'middle', (.05, .0, -(r + .10)), (-.2, .25, .95), (-.1, -1, .2), 'relaxed')]), stop=156)
 def _pinch(r): k, e = M.pinchhold(r, 1, .3); k2, e2 = M.pinchhold(r, 1, 3.6, lift=(-.05, .04, -.02), hold=.7); return dict(R=k + k2, holds=[e, e2])
 clip('t03-pinch-laptop', 'office', 6.4, laptop(.42, -.02, .16, .07), dict(sex='male', skin='young_african_male', clothes='male_casualsuit06', hair='afro01'), _pinch)
 def _cup(r): k, e = M.cup(r, 1, .3, hold=2.4); return dict(R=k, holds=[e])
@@ -24,8 +24,8 @@ def _two(r): k, e = M.stretch(r, .3); return dict(R=k[1], L=k[-1], holds=[e])
 clip('t05-stretch-laptop', 'evening', 5, laptop(.52, 0, .17, .085), dict(sex='female', skin='young_caucasian_female', clothes='female_casualsuit01', hair='ponytail01', hand=-.2, hsv=(.95, .6, 1.1)), _two)
 def _throw(r): k, e = M.grab(r, 1, 2.4, hold=.35, throw=(-.6, .45, .6)); return dict(R=M.flick(r, 1, .2) + k, holds=[e], flick=1.07)
 clip('t06-flick-throw-desk', 'daylight', 5.6, desk((-.02, -.05, .17), .075), dict(sex='male', skin='young_asian_male', clothes='male_casualsuit02', hair='short01', hsv=(.0, .35, .8)), _throw)
-clip('t07-poke-left-far', 'red', 6, laptop(.74, -.04, .19, .11, person=1.22, fov=60), dict(sex='female', skin='young_african_female', clothes='female_casualsuit02', hair='braid01', hand=-.5, hsv=(.62, .7, 1.2)),
-     lambda r: dict(L=M.poke(r, -1, .2, side=(.6, .2, -.7), shape='lazypoint') + M.poke(r, -1, 2.2, side=(.2, .1, -.95), deep=.05, dwell=.4) + M.sweep(r, -1, 4.6, -(r + .06), y=.05, T=1.2)))
+def _two_pokes(r): a = M.poke(r, -1, 0, side=(.72, .18, -.45), shape='lazypoint', deep=.025); b = M.poke(r, -1, 1.25, side=(.6, .45, -.4), shape='lazypoint', deep=.04, dwell=.1); return dict(L=[k for k in a if k['t'] < 1.4] + b[1:])
+clip('t07-poke-left-dim', 'red', 3, laptop(.60, -.03, .19, .09, person=1.1, fov=58), dict(sex='female', skin='young_african_female', clothes='female_elegantsuit01', hair='braid01', hand=-.5, hsv=(.62, .7, 1.2)), _two_pokes, blur=.5, every=1)
 clip('t08-pass-near', 'night', 6, laptop(.33, .0, .20, .05, person=.8, fov=60, pitch=-1), dict(sex='male', skin='young_caucasian_male2', clothes='male_casualsuit05', hair='short03', hand=.5, thick=.4),
      lambda r: dict(R=M.sweep(r, 1, .1, -(r + .05), y=.0, T=1.2, x=.15, shape='flat', f=(-.2, 1, .2), n=(0, -.15, 1), anchor='palm') + M.sweep(r, 1, 2.0, .0, y=.0, T=1.5, x=.15, shape='relaxed', f=(-.25, .95, .25), n=(-.1, -.2, 1), back=True, anchor='palm') + M.poke(r, 1, 4.0, deep=.025)))
 def _two2(r): k, e = M.stretch(r, .4, far=.10, tilt=-.2, hold=.8); return dict(R=k[1], L=k[-1], holds=[e])
@@ -108,6 +108,6 @@ if __name__ == '__main__':
     os.makedirs(D + '/b', exist_ok=True); S.render.resolution_x, S.render.resolution_y = 960, 540; print('time to first picture', round(time.time() - C.T0)); sys.stdout.flush()
     if not os.path.exists(D + '/plate.exr'): C.beauty(96); [setattr(o, 'hide_render', True) for o in h.meshes]; C.render(D + '/plate.exr'); [setattr(o, 'hide_render', False) for o in h.meshes]
     C.beauty(spp, blur=c.get('blur', .4 if name[:3] in ('t01', 't06', 't11') else 0))
-    for f in range(NF):
+    for f in range(c.get('stop', NF)):
         p = f'{D}/b/{f:04d}.exr'
         if not os.path.exists(p): S.frame_set(f + 1); C.border([f'{D}/t/{k:04d}.exr' for k in range(f - 2, f + 3)], pad=80 if 'desk' in name else 26) or (setattr(S.render, 'border_max_x', .02), setattr(S.render, 'border_max_y', .02)); C.render(p)

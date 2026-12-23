@@ -16,9 +16,9 @@ vec3 nor(vec3 q){ vec2 e=vec2(.0007,-.0007); return normalize(e.xyy*map(q+e.xyy)
 // The camera only saw what lies in front of it; that picture stands in for the whole room, folded round and blurred to the sides.
 vec3 env(vec3 r){ vec2 a=vec2(atan(r.x,-r.z)/6.2832,asin(clamp(r.y,-1.,1.))/3.1416); vec2 u=vec2(.5+a.x*1.9,.5+a.y*1.25); u=1.-abs(1.-mod(u,2.)); float bl=1.5+4.*smoothstep(.1,.5,abs(a.x)); vec3 c=uHas>.5?textureLod(uRoom,u,bl).rgb:vec3(.03,.025,.04)*(1.+r.y);
  float h=r.y+.10*sin(r.x*3.+1.); float st=smoothstep(.02,.75,h)*.55+smoothstep(-.12,-.6,h)*.10; c=c*1.9*(.45+st)+(vec3(.93,.96,1.)*.75+uAmb)*st; float k=max(dot(r,uKeyDir),0.); c+=uKey*(pow(k,240.)*9.+pow(k,18.)*.35); float s=smoothstep(.86,.95,dot(r,normalize(vec3(-.5,.75,.42)))); float s2=smoothstep(.90,.97,dot(r,normalize(vec3(.75,.35,.55)))); return c+vec3(.95,.98,1.)*(s*1.5+s2*.55); }
-void main(){ vec3 ro=uEye, rd=normalize(p-uEye); vec3 m=1./rd, n=m*ro, k=abs(m)*${E.toFixed(3)}; float tN=max(max(-n.x-k.x,-n.y-k.y),-n.z-k.z), tF=min(min(-n.x+k.x,-n.y+k.y),-n.z+k.z); float t=max(tN,0.), d=1., mn=1.; vec3 q;
- for(int i=0;i<72;i++){ q=ro+rd*t; d=map(q); mn=min(mn,d/t); if(d<.0002||t>tF) break; t+=d*.86; } float px=1.6/(uPr[1][1]*uRes.y); if(t>tF&&mn>px) discard;
- float cov=t>tF?1.-smoothstep(0.,px,mn):1.; vec3 N=nor(q), rf=reflect(rd,N); mat3 W=mat3(uMV); float f=pow(1.-max(dot(N,-rd),0.),5.); float ao=clamp(map(q+N*.02)/.02,0.,1.); float self=clamp(map(q+rf*.03)/.03,0.,1.);
+void main(){ vec3 ro=uEye, rd=normalize(p-uEye); vec3 m=1./rd, n=m*ro, k=abs(m)*${E.toFixed(3)}; float tN=max(max(-n.x-k.x,-n.y-k.y),-n.z-k.z), tF=min(min(-n.x+k.x,-n.y+k.y),-n.z+k.z); float t=max(tN,0.), d=1., mn=1.; vec3 q, qb=ro;
+ for(int i=0;i<72;i++){ q=ro+rd*t; d=map(q); if(d/t<mn){ mn=d/t; qb=q; } if(d<.0002||t>tF) break; t+=d*.86; } float px=1.6/(uPr[1][1]*uRes.y); bool hit=d<.0002; if(!hit&&mn>px) discard; if(!hit) q=qb;
+ float cov=hit?1.:1.-smoothstep(0.,px,mn); vec3 N=nor(q), rf=reflect(rd,N); mat3 W=mat3(uMV); float f=pow(1.-max(dot(N,-rd),0.),5.); float ao=clamp(map(q+N*.02)/.02,0.,1.); float self=clamp(map(q+rf*.03)/.03,0.,1.);
  vec3 c=env(normalize(W*rf))*mix(vec3(.80,.81,.84),vec3(1.),f)*mix(.55,1.,ao*self); gl_FragColor=vec4(c*cov,cov); vec4 cp=uPr*uMV*vec4(q,1.); gl_FragDepth=clamp(cp.z/cp.w*.5+.5,0.,1.); }`;
 export default {
   id: 'liquidmetal', name: 'Liquid metal', family: 'matter', blurb: 'Draw out a thread until it snaps', color: 0xd8dce6, radius: R, body: 'float', hover: .15,
