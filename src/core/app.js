@@ -39,7 +39,7 @@ async function boot() {
   ctx.bus.on('source', async s => { if (s.kind !== 'camera' || !ctx.stage) return; ctx.stage = false; const { createRoom } = await import('../room/index.js'), old = ctx.room; ctx.room = await createRoom(ctx); old?.dispose?.(); });
   const src = q.get('stage') ? ctx.useStage() : q.get('job') ? null : clip ? ctx.source.openClip(clip, { mirror: q.get('mirror') === '1', play: !fixed }) : ctx.source.openCamera(ctx.settings.camera);
   const room = q.get('stage') ? Promise.resolve(null) : q.get('job') ? Promise.resolve(null) : safe('room', async () => (await import('../room/index.js')).createRoom(ctx), null);
-  const hands = safe('hands', async () => { const s = q.get('hands'); return s ? (await import('../hands/synthetic.js')).createSyntheticHands(ctx, s) : (await import('../hands/index.js')).createHands(ctx); }, nothing);
+  const hands = safe('hands', async () => { const s = q.get('hands'); if (s === 'none' || s === 'mouse') return { list: [], state: 'none', update() {}, dispose() {} }; return s ? (await import('../hands/synthetic.js')).createSyntheticHands(ctx, s) : (await import('../hands/index.js')).createHands(ctx); }, nothing);
   const touch = safe('touch', async () => (await import('../touch/index.js')).createTouch(ctx), nothing);
   await Promise.race([src, new Promise(r => { ctx.stageGo = r; })]); if (q.get('job')) await safe('video', async () => (await import('../video/index.js')).openJob(ctx, q.get('job')));
   if (fixed) { await room.then(r => ctx.room = r ?? ctx.room); await hands.then(h => ctx.hands = h); await touch.then(h => ctx.touch = h); }
