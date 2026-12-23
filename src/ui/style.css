@@ -21,5 +21,5 @@ html,body{margin:0;height:100%;background:#070607;overflow:hidden;color:var(--pa
 @media (prefers-reduced-motion:reduce){.quiet,.toast{transition:none}}
 @media (min-width:2200px){#ui{zoom:1.35}}
 
-@media (max-width:620px){.tools{flex-wrap:wrap;justify-content:flex-end;left:28px;gap:4px 16px}.where{top:auto;bottom:150px}.sheet{max-width:calc(100vw - 24px);right:12px}.card{max-width:calc(100vw - 24px);max-height:calc(100vh - 24px);overflow:auto;box-sizing:border-box}}
+@media (max-width:620px){.tools{flex-wrap:wrap;justify-content:flex-end;left:28px;gap:4px 16px}.where{top:auto;bottom:150px}.sheet{max-width:calc(100vw - 24px);right:12px;top:112px;box-sizing:border-box}.card{max-width:calc(100vw - 24px);max-height:calc(100vh - 24px);overflow:auto;box-sizing:border-box}}
 @media (max-height:560px){.card{max-height:calc(100vh - 24px);overflow:auto}}

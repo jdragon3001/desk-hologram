@@ -18,7 +18,7 @@ export function createHost(ctx) {
     if (!b.home) { const c = ctx.camera, r = b.radius * 1.12, ty = Math.tan(c.fov * Math.PI / 360) * .95, low = desk ? desk.y + b.radius * .9 : -9; for (let i = 0; i < 3; i++) { _h.copy(out).applyMatrix4(c.matrixWorldInverse); const over = _h.y + r - ty * -_h.z; if (over <= 0) break; const drop = Math.min(over, Math.max(0, out.y - low)); out.y -= drop; if (drop < over - 1e-4) { _h2.copy(out).sub(c.position); _h2.y = 0; out.addScaledVector(_h2.normalize(), Math.min(.12, (over - drop) / ty)); } } }
     // keep the person's face clear: slide to the side with more room, only as far as needed. Filmed test clips reach for a fixed spot, so not there (face=1 turns it on).
     const f = ctx.faces?.list?.[0]?.pos; if (f && !b.home && faceClear) { const c = ctx.camera; _h.copy(out).applyMatrix4(c.matrixWorldInverse); _h2.copy(f).applyMatrix4(c.matrixWorldInverse); const hz = -_h.z, fz = -_h2.z, r = b.radius;
-      if (fz > hz * .9) { const up = (r / hz + .12 / fz) - Math.abs(_h.y / hz - _h2.y / fz), need = r / hz + .09 / fz, dx = _h.x / hz - _h2.x / fz; if (!b.side || Math.abs(_h2.x / fz) > .12) b.side = _h2.x > 0 ? -1 : 1;
+      if (fz > hz * .9) { const up = (r / hz + .12 / fz) - Math.abs(_h.y / hz - _h2.y / fz), need = r / hz + .09 / fz, dx = _h.x / hz - _h2.x / fz; const sd = _h2.x > 0 ? -1 : 1; if (!b.side) { b.side = sd; b.sideAt = ctx.t; } else if (b.side !== sd && Math.abs(_h2.x / fz) > .12) { if (ctx.t - b.sideAt > 6) { b.side = sd; b.sideAt = ctx.t; } } else if (b.side === sd) b.sideAt = Math.max(b.sideAt, ctx.t - 3); // a head that sways does not send it back and forth
         if (up > 0 && dx * b.side < need) { const room = Math.tan(c.fov * Math.PI / 360) * c.aspect * .95 - r / hz, want = Math.max(-room, Math.min(room, _h2.x / fz + b.side * need)); _h.x += (want * hz - _h.x) * Math.min(1, up / .05); out.copy(_h.applyMatrix4(c.matrixWorld)); } } }
     return out;
   };
@@ -26,7 +26,8 @@ export function createHost(ctx) {
   /** put a body somewhere: 'desk' (over the table), 'air' (in front of you), 'palm' (comes to your open hand) */
   host.place = (b, mode) => { b.place = mode; b.free = 0; if (mode === 'air') { b.home = V().set(0, -.02, -.55).applyMatrix4(ctx.camera.matrixWorld); } else b.home = null; if (mode === 'palm') { const h = ctx.hands?.list?.find(h => h.present && !h.mouse); if (h) b.calling = { hand: h, t: 6 }; } };
   /** bring it home, whatever it is made of: heavy things are lifted back over the desk, floating ones drift */
-  host.recall = b => { b.free = 0; b.vel.set(0, 0, 0); b.angVel.set(0, 0, 0); b.calling = null; b.away = 0; if (b.bodyKind === 'float') return; b.kindState?.dispose?.(); b.kindState = null; host.home(b, b.pos); b.quat.identity(); b.appear = .25; };
+  const off = p => { _h.copy(p).project(ctx.camera); return _h.z > 1 || Math.abs(_h.x) > .95 || Math.abs(_h.y) > .95; };
+  host.offPicture = off; host.recall = b => { if (b.home && off(b.home)) b.home = null; b.free = 0; b.vel.set(0, 0, 0); b.angVel.set(0, 0, 0); b.calling = null; b.away = 0; if (b.bodyKind === 'float') return; b.kindState?.dispose?.(); b.kindState = null; host.home(b, b.pos); b.quat.identity(); b.appear = .25; };
   host.add = async (id, opt = {}) => {
     const def = await get(id);
     const b = { id: nid++, type: id, def, seed: Math.random() * 100, pos: V(), quat: Q(), vel: V(), angVel: V(), scale: opt.scale ?? 1, baseRadius: def.radius ?? .1, hover: opt.hover ?? def.hover ?? .16,

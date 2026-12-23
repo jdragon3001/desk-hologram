@@ -12,3 +12,7 @@
 - The screen hologram became heat glass, and the lightning jar was dropped: the first felt like a panel, the second felt like plasma.
 - New holograms compile in the background before they join, because swapping froze the picture.
 - All tests go through one steady worker (`tools/q`), because many small turns on a shared Mac waited longer than they ran.
+- The noise sets 401 and 402 in tools/hands/check.mjs were used to accept or reject changes, so they are not unseen, whatever the comment there says. Only film typing-soda and clips t13, t03 (and t04 before 06:24) were measured before any tuning.
+- One gate for first holds, 25 mm of depth forgiveness and a half-shut pinch rule were tried and lost on the measures; the older rules stayed.
+- A hologram moves aside from typing hands and from faces.
+- A phone-video hologram takes its place from the solved points around it, because the worst slide fell from 7.6 to 4.0 px, though the best clip lost 0.8.
