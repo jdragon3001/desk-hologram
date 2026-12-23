@@ -83,7 +83,7 @@ export function createTouch(ctx) {
       for (let f = 0; f < 6; f++) {
         const key = h.id + ':' + f; let T = S.touches.get(key); if (far && !T) continue;
         const j = f < 5 ? h.joints[TIP[f]] : h.palm.pos, v = f < 5 ? h.vel[TIP[f]] : h.palm.vel, r = f < 5 ? h.radii[TIP[f]] : .018 * (h.size || 1);
-        const slack = f === 1 && s.point && !typing(s) && !s.busy && over(B, j, r) ? F.pointSlack : F.viewSlack; let g = gap(B, j, r, slack); if (g > F.hover && !T) continue;
+        const slack = h.mouse ? 0 : f === 1 && s.point && !typing(s) && !s.busy && over(B, j, r) ? F.pointSlack : F.viewSlack; let g = gap(B, j, r, slack); if (g > F.hover && !T) continue;
         if (!T) S.touches.set(key, T = { key, hand: h, finger: f, p: V(), v: V(), r, depth: -g, near: 0, age: 0, on: false, justBegan: false, justEnded: false, speed: 0, intent: 1, last: j.clone(), out: t - 1, swept: 0, told: false, began: 0, deep: 0, trail: [] });
         T.trail.push({ t, p: j.clone() }); while (T.trail.length > 2 && t - T.trail[0].t > .1) T.trail.shift();
         T.hand = h; T.r = r; b.copy(v).sub(B.vel); a.copy(j).sub(B.pos); const L = a.length() || 1e-6, into = -b.dot(a) / L, speed = b.length();
