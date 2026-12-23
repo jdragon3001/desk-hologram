@@ -10,14 +10,15 @@ import { createSyntheticHands } from '/src/hands/synthetic.js';
 import { BONES } from '/src/hands/model.js';
 import { createBus } from '/src/core/bus.js';
 const q = new URLSearchParams(location.search), $ = i => document.getElementById(i), cv = $('c'), g = cv.getContext('2d'), log = [];
-window.dump = async (urls, { mirror = false, width = 640, tx = 1, ty = 1, fps = 30, worker = {} } = {}) => {
+window.dump = async (urls, { mirror = false, width = 640, tx = 1, ty = 1, fps = 30, zoom = [.5, .5], worker = {} } = {}) => {
   const w = new Worker('/src/hands/worker.js', { type: 'module' }); let next; const wait = () => new Promise((ok, no) => next = d => d.type === 'error' ? no(new Error(d.error)) : ok(d));
   w.onmessage = e => next(e.data); w.onerror = e => next({ type: 'error', error: e.message }); let p = wait(); w.postMessage({ type: 'init', faces: false, ...worker }); const ready = await p, out = [];
   for (let i = 0; i < urls.length; i++) {
     const im = await createImageBitmap(await (await fetch(urls[i])).blob()), k = Math.min(1, width / Math.max(im.width, im.height)), c = new OffscreenCanvas(Math.round(im.width * k), Math.round(im.height * k)), x = c.getContext('2d');
     if (mirror) { x.translate(c.width, 0); x.scale(-1, 1); } x.imageSmoothingQuality = 'high'; x.drawImage(im, 0, 0, c.width, c.height); im.close(); const bmp = c.transferToImageBitmap();
-    p = wait(); w.postMessage({ bmp, id: i, t: i / fps, tx, ty, size: 1, raw: true }, [bmp]); const r = await p;
-    out.push({ ms: +r.ms.toFixed(1), hands: r.out.map(h => ({ apparent: h.apparent, score: +h.score.toFixed(3), lm: Array.from(h.lm, v => +v.toFixed(5)), world: Array.from(h.world, v => +v.toFixed(5)) })) });
+    const zw = .5, zk = Math.min(1, zw * c.width / c.height), box = zoom && [Math.min(1 - zw, Math.max(0, zoom[0] - zw / 2)), Math.min(1 - zk, Math.max(0, zoom[1] - zk / 2)), zw, zk], close = box && await createImageBitmap(bmp, Math.round(box[0] * c.width), Math.round(box[1] * c.height), Math.round(box[2] * c.width), Math.round(box[3] * c.height), { resizeWidth: 384, resizeHeight: 384, resizeQuality: 'medium' });
+    p = wait(); w.postMessage({ bmp, close, box, id: i, t: i / fps, tx, ty, size: 1, raw: true }, close ? [bmp, close] : [bmp]); const r = await p;
+    out.push({ ms: +r.ms.toFixed(1), hands: r.out.map(h => ({ apparent: h.apparent, score: +h.score.toFixed(3), zoomed: h.zoomed, lm: Array.from(h.lm, v => +v.toFixed(5)), world: Array.from(h.world, v => +v.toFixed(5)) })) });
   }
   w.terminate(); return { delegate: ready.delegate, frames: out };
 };

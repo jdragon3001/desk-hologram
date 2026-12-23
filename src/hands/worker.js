@@ -5,7 +5,7 @@ self.fetch = (u, o) => new URL(u?.url ?? u, here).origin === here ? real(u, o) :
 if (self.XMLHttpRequest) { const open = XMLHttpRequest.prototype.open; XMLHttpRequest.prototype.open = function (m, u, ...r) { if (new URL(u, here).origin !== here) throw new Error('blocked'); return open.call(this, m, u, ...r); }; }
 if (navigator.sendBeacon) navigator.sendBeacon = () => true;
 
-let hands, faces, lastTs = 0, solveHand, n = 0, opts = {}, canvas, g;
+let hands, near, nearHas = 0, outside = 0, since = 9, faces, lastTs = 0, solveHand, n = 0, opts = {}, canvas, g;
 const lock = () => { let k; const p = new Promise(r => k = r); return [p, k]; };
 self.onmessage = async ({ data: m }) => {
   if (m.type === 'init') {
@@ -15,25 +15,31 @@ self.onmessage = async ({ data: m }) => {
       const files = await FilesetResolver.forVisionTasks('/node_modules/@mediapipe/tasks-vision/wasm', true);
       const make = delegate => HandLandmarker.createFromOptions(files, { baseOptions: { modelAssetPath: '/vendor/models/hand_landmarker.task', delegate }, runningMode: 'VIDEO', numHands: 2,
         minHandDetectionConfidence: m.det ?? .4, minHandPresenceConfidence: m.pres ?? .45, minTrackingConfidence: m.trk ?? .45 });
-      let delegate = m.delegate || 'GPU'; try { hands = await make(delegate); } catch (e) { delegate = 'CPU'; hands = await make('CPU'); }
+      let delegate = m.delegate || 'GPU'; try { hands = await make(delegate); if (m.zoom !== false) near = await make(delegate); } catch (e) { delegate = 'CPU'; hands = await make('CPU'); }
       if (m.faces !== false) try { faces = await FaceDetector.createFromOptions(files, { baseOptions: { modelAssetPath: '/vendor/models/face_detector.tflite', delegate: 'CPU' }, runningMode: 'VIDEO', minDetectionConfidence: .5 }); } catch (e) { console.warn('no face detector', e); }
       // first run compiles shaders: do it now, not on the first real hand
-      const c = new OffscreenCanvas(640, 400); c.getContext('2d').fillRect(0, 0, 640, 400); hands.detectForVideo(c, ++lastTs); faces?.detectForVideo(c, lastTs);
+      const c = new OffscreenCanvas(640, 400); c.getContext('2d').fillRect(0, 0, 640, 400); hands.detectForVideo(c, ++lastTs); near?.detectForVideo(new OffscreenCanvas(512, 512), lastTs); faces?.detectForVideo(c, lastTs);
       self.postMessage({ type: 'ready', delegate });
     } catch (e) { self.postMessage({ type: 'error', error: String(e?.stack || e) }); }
     return;
   }
   const { bmp, id, t, tx, ty, size, wantFace } = m, t0 = performance.now(), ts = Math.max(lastTs + 1, Math.round(t * 1000)); lastTs = ts;
-  let out = [], face = null;
+  let out = [], face = null; const { close, box } = m;      // close: the part of the picture around the hologram, enlarged. box: where it is, 0..1
   try {
-    const r = hands.detectForVideo(bmp, ts);
-    for (let i = 0; i < r.landmarks.length; i++) {
-      const lm = new Float32Array(63), world = new Float32Array(63), c = r.handedness[i][0];
-      for (let j = 0; j < 21; j++) { const a = r.landmarks[i][j], b = r.worldLandmarks[i][j]; lm[j * 3] = a.x; lm[j * 3 + 1] = a.y; lm[j * 3 + 2] = a.z; world[j * 3] = b.x; world[j * 3 + 1] = b.y; world[j * 3 + 2] = b.z; }
-      const s = solveHand(lm, world, tx, ty, size); out.push({ apparent: c.categoryName.toLowerCase(), score: c.score, P: s.P, quality: s.quality, rms: s.rms, size, ...(m.raw ? { lm, world } : null) });
+    // The palm finder sees every picture at 192 pixels, so a fist across the desk is only a few pixels wide. The enlarged part finds it.
+    // The whole picture is searched too, but only as often as needed: always while it holds a hand the close view lacks.
+    if (close && near) { add(near.detectForVideo(close, ts), box, 1); nearHas = out.length; } else nearHas = 0;
+    if (!nearHas || outside || ++since > 3 || m.raw) { since = 0; const r = hands.detectForVideo(bmp, ts), had = out.length; add(r, null, 0); outside = out.slice(had).filter(h => !out.slice(0, had).some(k => k.apparent && Math.hypot(k.c[0] - h.c[0], k.c[1] - h.c[1]) < .06)).length; }
+    function add(r, q, zoomed) {
+      for (let i = 0; i < r.landmarks.length; i++) {
+        const lm = new Float32Array(63), world = new Float32Array(63), c = r.handedness[i][0];
+        for (let j = 0; j < 21; j++) { const a = r.landmarks[i][j], b = r.worldLandmarks[i][j]; lm[j * 3] = q ? q[0] + a.x * q[2] : a.x; lm[j * 3 + 1] = q ? q[1] + a.y * q[3] : a.y; lm[j * 3 + 2] = a.z; world[j * 3] = b.x; world[j * 3 + 1] = b.y; world[j * 3 + 2] = b.z; }
+        const cut = q && [0, 5, 9, 17].some(j => { const a = r.landmarks[i][j]; return a.x < .02 || a.x > .98 || a.y < .02 || a.y > .98; }), s = solveHand(lm, world, tx, ty, size);
+        out.push({ apparent: c.categoryName.toLowerCase(), score: cut ? c.score * .5 : zoomed ? Math.min(1, c.score * 1.02) : c.score, zoomed, c: [lm[27], lm[28]], P: s.P, quality: s.quality, rms: s.rms, size, ...(m.raw ? { lm, world } : null) });
+      }
     }
     if (wantFace && faces) face = faces.detectForVideo(bmp, ts).detections.map(d => ({ box: d.boundingBox, k: d.keypoints.map(p => [p.x, p.y]), score: d.categories[0]?.score ?? 0 }));
   } catch (e) { self.postMessage({ type: 'error', error: String(e?.stack || e) }); }
-  bmp.close?.();
+  bmp.close?.(); close?.close?.();
   self.postMessage({ type: 'result', id, t, out, face, ms: performance.now() - t0 });
 };

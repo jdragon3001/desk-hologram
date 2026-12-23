@@ -6,7 +6,7 @@ import { makeHand, derive, RADII } from './model.js';
 
 export const TUNE = {
   side: .0016,        // expected sideways noise, tangent units (about 1 px of 640)
-  depth: .010,        // expected noise of the whole hand's depth, fraction of the distance
+  depth: .012,        // expected noise of the whole hand's depth, fraction of the distance
   rel: .0035,         // expected noise of a joint's depth relative to the hand, metres
   coast: .13, gone: .26,          // seconds without a measurement: predict, then hold still, then drop
   maxLead: .11, blend: .022,
@@ -76,7 +76,7 @@ export function createTracks({ mirrored = true } = {}) {
       for (let i = 0; i < dets.length; i++) for (let j = i + 1; j < dets.length; j++) {
         const a = dets[i], b = dets[j]; if (!a.P || !b.P) continue; const ca = centre(a.P).clone(), cb = centre(b.P), s = span(a.P);
         let d = 0; for (const k of [0, 4, 8, 12, 20]) d += Math.hypot(a.P[k * 3] / a.P[k * 3 + 2] - b.P[k * 3] / b.P[k * 3 + 2], a.P[k * 3 + 1] / a.P[k * 3 + 2] - b.P[k * 3 + 1] / b.P[k * 3 + 2]) / 5;
-        if (Math.hypot(ca.x - cb.x, ca.y - cb.y) < .3 * s && d < .35 * s) (a.score < b.score ? a : b).P = null;
+        if (Math.hypot(ca.x - cb.x, ca.y - cb.y) < .3 * s && d < .35 * s) (a.score + (a.zoomed ? .2 : 0) < b.score + (b.zoomed ? .2 : 0) ? a : b).P = null;   // the enlarged view sees more; keep to it
       }
       dets = dets.filter(d => d.P);
       const pairs = [];

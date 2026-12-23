@@ -17,10 +17,10 @@ def beauty(spp, blur=0.):
     i = S.render.image_settings
     if hasattr(i, 'media_type'): i.media_type = 'IMAGE'
     i.file_format = 'OPEN_EXR'; i.color_mode = 'RGB'; i.color_depth = '16'; i.exr_codec = 'ZIP'
-def truth_pass(w, h):
+def truth_pass(w, h, extra=False):
     """One exact ray through each pixel centre, no blur: planar depth and material index."""
     S = bpy.context.scene; c = S.cycles; c.samples = 1; c.use_adaptive_sampling = False; c.use_denoising = False; c.pixel_filter_type = 'BOX'; c.filter_width = .01; S.render.use_motion_blur = False; S.render.resolution_x, S.render.resolution_y = w, h
-    c.max_bounces = 0; v = S.view_layers[0]; v.use_pass_z = True; v.use_pass_material_index = True; i = S.render.image_settings
+    c.max_bounces = 0; v = S.view_layers[0]; v.use_pass_z = True; v.use_pass_material_index = True; v.use_pass_normal = v.use_pass_diffuse_color = extra; i = S.render.image_settings
     if hasattr(i, 'media_type'): i.media_type = 'MULTI_LAYER_IMAGE'
     i.file_format = 'OPEN_EXR_MULTILAYER'; i.color_depth = '32'; i.exr_codec = 'ZIP'
 def camera(pos, look=None, fov=60, yaw=0., pitch=0., roll=0.):
@@ -44,6 +44,13 @@ def clock():
     if time.time() - T0 > float(os.environ.get('TRUTH_SECONDS', 1e9)) - 25: os._exit(9)
 def rnd(a, n=5): return np.round(np.asarray(a, float), n).tolist()
 def intrinsics(cam, w, h): f = h / 2 / math.tan(cam.data.angle_y / 2); return dict(w=w, h=h, fx=round(f, 4), fy=round(f, 4), cx=w / 2, cy=h / 2, fovY=round(math.degrees(cam.data.angle_y), 4))
+def seat(human, sh, yaw=180.):
+    """Sit a person down with the middle of the shoulders at sh. Returns the turn from body to room axes."""
+    from human import rot
+    Y = rot((0, 0, 1), math.radians(yaw)); mid = (human.rest['upperarm01.L']['head'] + human.rest['upperarm01.R']['head']) / 2; human.place(np.array(sh) - Y @ mid, math.radians(yaw)); return Y
+def render(path):
+    if os.path.exists(path): return
+    clock(); S = bpy.context.scene; S.render.filepath = path[:-4] + '.part.exr'; bpy.ops.render.render(write_still=True); os.replace(path[:-4] + '.part.exr', path)
 def room_truth(info, F):
     w, d = info['desk']; y = float(F.p([0, 0, 0])[1])
     return dict(name=info['name'], desk=dict(y=round(y, 5), center=rnd(F.p([0, 0, 0])), polygon=[rnd(F.p(q)) for q in ((-w / 2, -d / 2, 0), (w / 2, -d / 2, 0), (w / 2, d / 2, 0), (-w / 2, d / 2, 0))]), floorY=round(y - .74, 5),

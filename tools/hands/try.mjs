@@ -4,9 +4,9 @@ import * as THREE from 'three';
 globalThis.location = { search: '', origin: 'http://x' };
 const { createBus } = await import('../../src/core/bus.js'), { createHost } = await import('../../src/holo/host.js'), { addDynamic } = await import('../../src/holo/registry.js');
 const { createSyntheticHands, SCRIPTS } = await import('../../src/hands/synthetic.js'), { createTouch } = await import('../../src/touch/index.js');
-export async function world({ r = .11, fps = 60, home = new THREE.Vector3(0, -.05, -.6), desk = -.21, seed = 1, fov = 50, pitch = -.2 } = {}) {
+export async function world({ r = .11, fps = 60, home = new THREE.Vector3(0, -.05, -.6), desk = -.21, seed = 1, fov = 50, pitch = -.2, quat } = {}) {
   addDynamic({ id: 'ball', radius: r, create: () => ({ object: new THREE.Object3D(), update() {} }) });
-  const camera = new THREE.PerspectiveCamera(fov, 16 / 9, .02, 30); camera.rotation.x = pitch; camera.updateMatrixWorld(true); camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+  const camera = new THREE.PerspectiveCamera(fov, 16 / 9, .02, 30); camera.rotation.x = pitch; if (quat) camera.quaternion.fromArray(quat); camera.updateMatrixWorld(true); camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
   const ctx = { t: seed * 10, dt: 1 / fps, camera, scene: new THREE.Scene(), bus: createBus(), settings: {}, faces: { list: [] }, audio: { level: 0, beat: 0, clap: false, on: false }, errors: [], sound: null,
     room: { desk: { found: true, y: desk, center: new THREE.Vector3(0, desk, -.6), confidence: 1 }, walls: [], spot: { mode: 'air', pos: home } } };
   ctx.host = createHost(ctx); const B = await ctx.host.add('ball'); B.appear = 1; ctx.touch = createTouch(ctx); const events = []; ctx.bus.on('touch', e => events.push(e)); ctx.events = events; ctx.body = B;

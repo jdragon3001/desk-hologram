@@ -1,4 +1,5 @@
 // Live hands: camera frame → worker (landmarks + placement) → tracks (filter, left/right, lost frames) → ctx.hands.list
+import { Vector3 } from 'three';
 import { createTracks } from './track.js';
 import { createFaces } from './faces.js';
 import { createSizer } from './size.js';
@@ -17,11 +18,19 @@ export async function createHands(ctx, opts = {}) {
     busy--; h.ms = h.ms ? h.ms * .9 + data.ms * .1 : data.ms; inbox.push(data); wake.splice(0).forEach(f => f());
   };
   const lens = () => { const e = ctx.camera.projectionMatrixInverse.elements; return [Math.abs(e[0]), Math.abs(e[5])]; };
+  // the square of the picture around the hologram: half its width, moved in steps so the tracker inside it is not disturbed
+  const at = new Vector3(); let box = null;
+  function around(small) {
+    const b = ctx.host?.focus ?? ctx.host?.bodies?.[0]; if (!b?.pos || opts.zoom === false) return box = null; at.copy(b.pos).project(ctx.camera); if (!(at.z < 1)) return box = null;
+    const w = .5, k = Math.min(1, w * small.width / small.height), cl = (v, m) => Math.min(1 - m, Math.max(0, v)), x = cl((at.x + 1) / 2 - w / 2, w), y = cl((1 - at.y) / 2 - k / 2, k);
+    if (!box || Math.abs(x - box[0]) > .09 || Math.abs(y - box[1]) > .12) box = [x, y, w, k]; return box;
+  }
   function send() {
     const s = ctx.source?.latest, small = ctx.frame.small ?? ctx.source?.small; if (!s || s.id === sent || busy > 0 || !small?.width) return;
     sent = s.id; busy++; const [tx, ty] = lens(), id = s.id, t = s.time, face = opts.faces !== false && t - lastFace > .2; if (face) lastFace = t;
     ctx.camera.updateMatrixWorld(); poses.set(id, { m: ctx.camera.matrixWorld.clone(), tx, ty, at: performance.now() });
-    createImageBitmap(small).then(bmp => worker.postMessage({ bmp, id, t, tx, ty, size: sizer.size, wantFace: face, raw: !!h.wantRaw }, [bmp])).catch(() => { busy--; poses.delete(id); });
+    const box = around(small), cut = box && createImageBitmap(small, Math.round(box[0] * small.width), Math.round(box[1] * small.height), Math.round(box[2] * small.width), Math.round(box[3] * small.height), { resizeWidth: 384, resizeHeight: 384, resizeQuality: 'medium' });
+    Promise.all([createImageBitmap(small), cut]).then(([bmp, close]) => worker.postMessage({ bmp, close, box, id, t, tx, ty, size: sizer.size, wantFace: face, raw: !!h.wantRaw }, close ? [bmp, close] : [bmp])).catch(() => { busy--; poses.delete(id); });
   }
   function take() {
     while (inbox.length) {

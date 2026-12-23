@@ -12,9 +12,11 @@ let moved = 0, stillFor = 0, lastG = null, bumpN = 0, busyLearn = false;
 const post = (m, t) => self.postMessage(m, t || []);
 const read = bmp => { if (!cv || cv.width !== bmp.width || cv.height !== bmp.height) { cv = new OffscreenCanvas(w = bmp.width, h = bmp.height); g = cv.getContext('2d', { willReadFrequently: true }); L = null; room = null; F = null; } g.drawImage(bmp, 0, 0); bmp.close(); return g.getImageData(0, 0, w, h).data; };
 
-self.onmessage = async ({ data: m }) => {
+let line = Promise.resolve(); self.onmessage = e => line = line.then(() => handle(e));      // strictly one after the other
+const handle = async ({ data: m }) => {
   try {
-    if (m.type === 'init') { cfg = m; const t = performance.now(); [rich, fast] = await Promise.all([load(m.rich || 'moge'), load(m.fast || 'dav2', m.long)]); post({ type: 'loaded', gpu: rich.gpu, ms: performance.now() - t }); }
+    if (m.type === 'init') { cfg = m; const t = performance.now(); rich = await load(m.rich || 'moge'); fast = await load(m.fast || 'dav2', m.long);      // onnxruntime makes one session at a time
+      post({ type: 'loaded', gpu: rich.gpu, ms: performance.now() - t }); }
     else if (m.type === 'relearn') { L = null; room = null; F = null; post({ type: 'state', state: 'learning', progress: 0 }); }
     else if (m.type === 'frame') { const t = performance.now(); const px = read(m.bitmap); let r; if (!room || L) r = await learn(px, m); else r = await live(px, m); post({ type: 'done', id: m.id, ms: performance.now() - t, ...r }); }
   } catch (e) { post({ type: 'error', error: String(e?.stack || e) }); post({ type: 'done', id: m.id }); }

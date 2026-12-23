@@ -4,7 +4,10 @@ Puts the command in a list. One ticket in plans/tools/heavy then works through t
 waiting tests cost one wait. Prints the command's output and returns its exit code. Not for frame-rate tests (heavy --kind bench)."""
 import fcntl, json, os, subprocess, sys, time, uuid
 ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__))); D = os.path.join(ROOT, "logs", "q"); os.makedirs(D, exist_ok=True)
-HEAVY = os.path.join(ROOT, "..", "..", "plans", "tools", "heavy"); ONE, ALL = 240, 480  # seconds: one command, one turn
+HEAVY = os.path.join(ROOT, "..", "..", "plans", "tools", "heavy"); ONE = 170  # seconds for one command; Q_SEC=900 puts a long one in the slow lane
+SEC = int(os.environ.get("Q_SEC", ONE)); KIND = "quick" if SEC <= 175 else "gpu"
+if sys.argv[1:2] == ["--drain"]: KIND = sys.argv[2] if len(sys.argv) > 2 else ""  # "" = tickets from before the lanes
+ALL = 150 if KIND == "quick" else 600; D = os.path.join(D, KIND); os.makedirs(D, exist_ok=True)
 def alive(p):
     try: os.kill(p, 0); return True
     except OSError: return False
@@ -20,21 +23,21 @@ def drain():
         if alive(j["pid"]):
             with open(f[:-4] + ".out", "wb") as o:
                 p = subprocess.Popen(j["cmd"], cwd=j["cwd"], stdin=subprocess.DEVNULL, stdout=o, stderr=o, env={**os.environ, "SHOT_QUEUED": "1"}, start_new_session=True)
-                try: rc = p.wait(j["sec"])
+                try: rc = p.wait(j.get("sec", 240))
                 except subprocess.TimeoutExpired: os.killpg(p.pid, 15); time.sleep(1); rc = 124; o.write(b"\nstopped: took too long\n")
             with open(f[:-4] + ".tmp", "w") as r: r.write(str(rc))
             os.replace(f[:-4] + ".tmp", f[:-4] + ".rc")
         idle = time.time()
 if sys.argv[1:2] == ["--drain"]: drain(); sys.exit()
 me = os.path.join(D, "%d-%s" % (time.time() * 1000, uuid.uuid4().hex[:5]))
-with open(me + ".tmp", "w") as f: json.dump({"cmd": sys.argv[1:], "cwd": os.getcwd(), "pid": os.getpid(), "sec": int(os.environ.get("Q_SEC", ONE))}, f)
+with open(me + ".tmp", "w") as f: json.dump({"cmd": sys.argv[1:], "cwd": os.getcwd(), "pid": os.getpid(), "sec": SEC}, f)
 os.replace(me + ".tmp", me + ".job")
 lock = open(os.path.join(D, "lock"), "w")
 try:
     while not os.path.exists(me + ".rc"):
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            try: subprocess.run([HEAVY, "--kind", "gpu", "--mem", "2", "--max-min", "26", "--project", "desk-hologram", "--", sys.executable, os.path.realpath(__file__), "--drain"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            try: subprocess.run([HEAVY, "--kind", KIND, "--mem", "2", "--max-min", "6" if KIND == "quick" else "30", "--project", "desk-hologram", "--", sys.executable, os.path.realpath(__file__), "--drain", KIND], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             finally: fcntl.flock(lock, fcntl.LOCK_UN)
         except BlockingIOError: pass
         time.sleep(.4)

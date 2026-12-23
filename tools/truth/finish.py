@@ -26,6 +26,44 @@ def touch(name):
     with open(o + '/depth.bin', 'wb') as Z, open(o + '/mask.bin', 'wb') as K:
         for f in range(n): z, k = depth_mask(f'{d}/t/{f:04d}.exr'); Z.write(z.tobytes()); K.write(k.tobytes())
     J['noise'] = noise; J['clip'] = 'clip.mp4'; json.dump(J, open(o + '/truth.json', 'w')); print('published', name)
+def layer(c, *names): return next(v for k, v in c.items() if any(n in k for n in names))
+def save_exr(p, x):
+    with OpenEXR.File({'compression': OpenEXR.ZIP_COMPRESSION, 'type': OpenEXR.scanlineimage}, {'RGB': np.ascontiguousarray(x[..., :3].astype(np.float16))}) as f: f.write(p)
+def png(p, lin, e): cv2.imwrite(p, cv2.cvtColor((srgb(shoulder(np.maximum(lin, 0) * e)) * 255 + .5).astype(np.uint8), cv2.COLOR_RGB2BGR))
+def rooms(name):
+    d = f'{RAW}/rooms/{name}'; J = json.load(open(d + '/truth.json')); o = f'{PUB}/rooms/{name}'; os.makedirs(o, exist_ok=True); x = rgb(d + '/b.exr'); z, _ = depth_mask(d + '/t.exr'); z.tofile(o + '/depth.bin'); save_exr(o + '/linear.exr', x); png(o + '/picture.png', x, J['exposure'])
+    noise = dict(a=2e-6, b=1.2e-4, blur=.55, black=.002); rng = np.random.default_rng(1); enc = encoder(o + '/clip.part.mp4', 1280, 720, 30)       # the still as a webcam would send it: 4 s of living grain
+    for f in range(120): enc.stdin.write((webcam(x, J['exposure'], rng, **noise) * 255 + rng.uniform(0, 1, (720, 1280, 1))).clip(0, 255).astype(np.uint8).tobytes())
+    enc.stdin.close(); assert enc.wait() == 0; os.replace(o + '/clip.part.mp4', o + '/clip.mp4'); J.update(noise=noise, clip='clip.mp4', picture='picture.png', linear='linear.exr', depth=dict(file='depth.bin', w=1280, h=720, type='uint16', unit='mm')); json.dump(J, open(o + '/truth.json', 'w')); print('published', name)
+BALL = (1, .35, .56)
+def light(name):
+    d = f'{RAW}/light/{name}'; J = json.load(open(d + '/truth.json')); o = f'{PUB}/light/{name}'; os.makedirs(o, exist_ok=True); L = 4 / J['exposure']
+    for w in ('empty', 'hand'):
+        a, b = rgb(f'{d}/{w}-room.exr'), rgb(f'{d}/{w}-ball.exr'); on = a + b * L * np.array(BALL, np.float32); t = exr(f'{d}/{w}-t.exr'); z, k = depth_mask(f'{d}/{w}-t.exr'); z.tofile(f'{o}/{w}-depth.bin'); k.tofile(f'{o}/{w}-mask.bin')
+        for n, x in (('off', a), ('on', on), ('unit', b)): save_exr(f'{o}/{w}-{n}.exr', x)
+        for n, x in (('off', a), ('on', on)): png(f'{o}/{w}-{n}.png', x, J['exposure'])
+        png(f'{o}/{w}-albedo.png', layer(t, 'Diffuse Color', 'DiffCol'), 1)
+    J['ball'].update(color=BALL, radiance=round(L, 4), intensity=round(L * np.pi * .01, 5), note='on = off + unit * radiance * color, exactly: light only adds. intensity = radiance * pi * r^2'); J['files'] = '{empty|hand}-{off|on|unit}.exr linear, -{off|on}.png display, -depth.bin uint16 mm 1280x720, -mask.bin uint8, -albedo.png sRGB'; json.dump(J, open(o + '/truth.json', 'w')); print('published', name)
+def move(name):
+    d = f'{RAW}/{name}'; J = json.load(open(d + '/truth.json')); o = f'{PUB}/move/{name}'; os.makedirs(o, exist_ok=True); noise = dict(a=1e-6, b=6e-5, blur=.6, black=.002); rng = np.random.default_rng(1); enc = encoder(o + '/clip.part.mp4', 1920, 1080, 30, 17)
+    for f in range(J['frames']): enc.stdin.write((webcam(rgb(f'{d}/b/{f:04d}.exr'), J['exposure'], rng, **noise) * 255 + rng.uniform(0, 1, (1080, 1920, 1))).clip(0, 255).astype(np.uint8).tobytes())
+    enc.stdin.close(); assert enc.wait() == 0; os.replace(o + '/clip.part.mp4', o + '/clip.mp4')
+    with open(o + '/depth.bin', 'wb') as Z:
+        for f in range(0, J['frames'], 10): Z.write(depth_mask(f'{d}/t/{f:04d}.exr')[0].tobytes())
+    J['noise'] = noise; json.dump(J, open(o + '/truth.json', 'w')); print('published', name)
+def trackcheck(name):
+    """Follow the picture itself around each point with optical flow and compare with the written tracks."""
+    o = f'{PUB}/move/{name}'; J = json.load(open(o + '/truth.json')); T = np.array([p['px'] for p in J['points']], np.float32); Vz = np.array([p['visible'] for p in J['points']]); prev, err, F0 = None, [], []
+    for f, im in enumerate(frames(o + '/clip.mp4')):
+        g = cv2.cvtColor(im, cv2.COLOR_BGR2GRAY)
+        if prev is not None:
+            q, st, _ = cv2.calcOpticalFlowPyrLK(prev, g, (T[:, f - 1] - .5).reshape(-1, 1, 2), None, winSize=(41, 41), maxLevel=4); e = np.linalg.norm(q[:, 0] + .5 - T[:, f], axis=1); err += [x for x, a, b, c in zip(e, st[:, 0], Vz[:, f], Vz[:, f - 1]) if a and b and c]
+        if f in (5, 120, 235): v = im.copy(); [cv2.circle(v, (int(x), int(y)), 9, (0, 255, 0) if s else (0, 0, 255), 2) for (x, y), s in zip(T[:, f], Vz[:, f])]; F0.append(cv2.resize(v, (960, 540)))
+        prev = g
+    cv2.imwrite(f'{RAW}/{name}-check.jpg', np.vstack(F0)); print(f'{name}: found flow against true track, per frame: median {np.median(err):.3f} px, 95% {np.percentile(err, 95):.3f} px, n {len(err)}')
+def planecheck(name):
+    """Depth file + camera must put desk pixels on the written desk plane."""
+    J = json.load(open(f'{PUB}/rooms/{name}/truth.json')); c = J['camera']; z = np.fromfile(f'{PUB}/rooms/{name}/depth.bin', '<u2').reshape(720, 1280) / 1000; v, u = np.mgrid[0:720, 0:1280] + .5; P = np.stack([(u - c['cx']) / c['fx'] * z, -(v - c['cy']) / c['fy'] * z, -z], -1) @ quat(c['quat']).T + c['pos']; y = P[..., 1] - J['room']['desk']['y']; m = np.abs(y) < .01; print(f"{name}: found desk pixels {m.mean() * 100:.0f}%, height error median {np.median(y[m]) * 1000:.2f} mm, spread {y[m].std() * 1000:.2f} mm, depth {z.min():.2f}..{z.max():.2f}")
 def project(J, P): c = J['camera']; P = np.asarray(P); R = quat(c['quat']); q = (P - np.array(c['pos'])) @ R; return np.stack([c['cx'] - c['fx'] * q[..., 0] / q[..., 2], c['cy'] + c['fy'] * q[..., 1] / q[..., 2]], -1), -q[..., 2]
 def quat(q): x, y, z, w = q; return np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)], [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)], [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
 def frames(path):
@@ -58,4 +96,4 @@ def check(name, sheet=True):
         print(f"{name} {q}: found {np.sum(seen[q])}/{want[q]} in-view frames; median 2D gap to truth {np.median(px) if len(px) else -1:.1f} px, tips {np.median(px[:, [4, 8, 12, 16, 20]]) if len(px) else -1:.1f} px; per joint %palm {np.round(np.median(er, 0) * 100).astype(int).tolist() if len(er) else ''}")
     n = len(tiles) // 3 * 3; cv2.imwrite(f'{RAW}/{name}-check.jpg', np.vstack([np.hstack(tiles[i:i + 3]) for i in range(0, n, 3)]))
 if __name__ == '__main__':
-    for n in sys.argv[2:]: globals()[sys.argv[1]](n)
+    [globals()[sys.argv[1]](n) for n in sys.argv[2:]]

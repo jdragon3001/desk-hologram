@@ -1,0 +1,35 @@
+# Rendered truth (media/truth, git-ignored)
+Blender 5.3 Cycles. People: MakeHuman CC0 mesh, skins and clothes. Rooms and props: Poly Haven CC0. The **Landed** list at the end says what is on disk; formats below hold for all sets.
+
+## Shared rules
+- `truth.json` beside every picture or clip. Space is the app's (docs/CONTRACTS.md): metres, right-handed, y up along gravity, the (first) camera at the origin looking to -Z, turned only by pitch and roll. **Not mirrored**: open with `&clip=/media/truth/touch/<name>/clip.mp4` and no `mirror`.
+- `camera`: `w h fx fy cx cy fovY` (pixels, vertical degrees), `pos`, `quat` xyzw = three.js camera. Pixel u = cx + fx·x/-z, v = cy - fy·y/-z in camera space; pixel centres are at +0.5.
+- Depth: little-endian uint16 **millimetres along the camera's -Z** (not along the ray), top row first, 0 = nothing, one exact ray per pixel centre, no blur. Clips: frame after frame.
+- Mask: uint8, 0 room, 1 hand (wrist to tips), 2 other skin, 3 clothes, 4 hair or eyes.
+- `room`: `desk {y, center, polygon}`, `floorY`, `walls [{point, normal}]`, `lights [{kind, pos|dir, watts, color}]` (`dir` points to the light).
+- `exposure`, `noise {a, b, blur, black}`: picture = sRGB(shoulder(x)), x = linear·exposure after a lens blur of `blur` px, plus grain with variance a + b·x (linear), lifted by `black`. shoulder(x) = x below .7, else .7 + .3(1 - exp(-(x - .7)/.3)).
+- Frame f is at time f / fps; joints, depth and pose are at the middle of its shutter (`shutter` seconds).
+
+## A. touch/<name>/ : clip.mp4 (1280x720, 30 fps), truth.json, depth.bin and mask.bin (640x360)
+An invisible ball is stored, never rendered.
+- `ball {radius, home, centre[frame]}`: rests at `home`; while held it rides with the hand, after a throw it flies straight.
+- `hands.right|left.joints[frame][21]` MediaPipe order (the person's true side; a tracker that expects a mirrored selfie will name them the other way round). `palm {pos, normal}[frame]`.
+- `hands.*.gap[frame][6]`: metres from the ball's surface to the nearest skin of thumb, index, middle, ring, pinky, palm. Negative = inside. From the skin mesh, not from joints.
+- `contacts [{type: begin|end, hand, part 0-5, t, held}]`: seconds where a gap crosses 0, between frames. First touch = first `begin`.
+- `holds [{mode pinch|cup|grab|two, side, begin, end, throw?}]`, `flick` (seconds).
+- Front or behind (C2): a pixel inside the ball's outline hides the ball when its depth is less than the ball's front surface there.
+- `handLength {right, left}`: wrist to middle knuckle, metres.
+
+## B. rooms/<room>-<desk|laptop|side>/ : picture.png, clip.mp4 (4 s of the same still with living grain), linear.exr, depth.bin (1280x720), truth.json with `camera.pitch`
+
+## C. light/<room>/ : `empty` = no person, `hand` = a hand beside the ball
+`{empty|hand}-{off|on|unit}.exr` linear, `-{off|on}.png` display, `-depth.bin`, `-mask.bin` (1280x720), `-albedo.png`. `ball {radius .1, home, color, radiance, intensity}`: 0.16 m above the desk, seen by surfaces and reflections, not by the camera, casts no shadow of its own. on = off + unit·radiance·color exactly, so any colour or power can be made from `unit`. (The flat files in light/ belong to the light track.)
+
+## D. move/<name>/ : clip.mp4 (1920x1080, 30 fps, 8 s, handheld), depth.bin (960x540, every 10th frame), truth.json
+`path[frame] {pos, quat}`; the first camera is the origin. `points[6] {world, px[frame], visible[frame]}`: spots on the desk top with exact pixels.
+
+## Make more
+Add a clip to `CL` in tools/truth/touch.py, put its lines in out/truth/queue.txt, then `nice -n 10 ../../plans/tools/heavy --kind gpu --mem 10 -- zsh tools/truth/batch.sh`. `finish check <clip>` runs MediaPipe against the truth.
+
+## Landed
+Nothing yet.
