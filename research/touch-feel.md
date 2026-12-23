@@ -58,3 +58,13 @@ The depth part of the grip fades (2.5 per second), so a depth error at the momen
   gripping hands 30 mm too near. The factor now follows how straight the last three fingers are. C2 86.1 to 92.2%, side-on holds 75 to 89.5%.
 - Tried without gain: letting the bone lengths choose the tilt per picture; looking further ahead than 35 ms (no better on pokes 9-16).
 - What is left in C2 is mostly fingertips truly within 3 cm of the ball's middle.
+
+## Working hands (06:00, 23 Dec)
+First measurement on a film never used (long-typing-low-window, camera at keyboard height, one-finger typist): 217 false events in 15 runs of 377 s, about 6 false holds a run. Zero on the films used for tuning had proved little.
+- The false holds were ghosts: a second hand the tracker draws, already shut, inside the blurred real one. A hand must have been seen open and be .3 s old before it may hold; one born within .7 s of any palm flipping is not trusted.
+- A place where a palm stays 1.5 s with moving fingers, not open or turned up, is a working spot as wide as a hand. No hand there can poke, hold, wave or call. It belongs to the place because the tracker renames typing hands.
+- The hologram slides to the nearest free place that keeps it whole in the picture (`body.dodge`), and comes back when the hands stop.
+- Finger tapping alone cannot tell typing from my scripted hands: their made-up noise taps 12 times a second, real idle hands 1.5-3.5, real typing 3-14. The staying palm does.
+
+## A hand pointing straight at the camera (t14)
+Both misses are depth: read 10-28% too far, sideways 1-2 cm. Even the knuckle row, which is not shortened there, reads 8-12% too far, so the tracker draws that small dark hand too small and no length rule can fix it.

@@ -6,7 +6,7 @@ export const FEEL = {
   hover: .15,                              // nearness starts this far from the surface
   on: .003, off: .012, lead: .035,         // contact: starts at 3 mm (looking 35 ms ahead), ends 12 mm out
   viewJump: .012,                          // in a tenth of a second the measured depth moves this much by itself
-  viewSlack: .010,                         // distance along the line of sight is the least sure: forgive this much
+  viewSlack: .010, pointSlack: .010,                         // distance along the line of sight is the least sure: forgive this much
   pokeIn: .13, pokeAgain: .22, pokeDeep: .02,            // m/s of its own towards the middle; quiet time per hand and body
   tapSize: .008, workTime: 1.5,          // typing: a fingertip going this far up or down in the picture against its knuckle, metres; for this long in one place
   seenOpen: .03, known: .3,              // before a first hold: seen open for this long, and in view for this long
@@ -63,27 +63,32 @@ export function createTouch(ctx) {
     return s;
   }
   // ---- distance from a fingertip to a body's surface -------------------------------------------------
-  function gap(B, p, r) { // <0 inside. A hologram may give its own shape: inst.distance(localPoint) -> local metres
-    const f = B.inst?.distance; if (f) { B.toLocal(p, d); const s = f.call(B.inst, d); if (Number.isFinite(s)) return s * B.scale - r; }
-    d.copy(p).sub(B.pos); const z = d.dot(u), k = z > 0 ? Math.min(z, F.viewSlack) : Math.max(z, -F.viewSlack); d.addScaledVector(u, -k); return d.length() - B.radius - r;
+  // <0 inside. A hologram may give its own shape: inst.distance(localPoint) -> local metres. Depth is the direction the camera knows badly, so some of it is forgiven, whatever the shape.
+  function gap(B, p, r, slack = F.viewSlack) {
+    rayTo(p); d.copy(p).sub(B.pos); const z = d.dot(ray), k = z > 0 ? Math.min(z, slack) : Math.max(z, -slack); d.addScaledVector(ray, -k);      // along the finger's own line of sight: that is where the camera errs
+    const f = B.inst?.distance; if (f) { const l = d.length(); B.toLocal(d.add(B.pos), d); const s = f.call(B.inst, d); if (Number.isFinite(s)) return s * B.scale - r; return l - B.radius - r; }
+    return d.length() - B.radius - r;
   }
+  const ray = V(), rayTo = p => ray.copy(p).sub(ctx.camera?.position ?? V()).normalize();
+  const viewTo = B => u.copy(B.pos).sub(ctx.camera?.position ?? a.set(0, 0, 0)).normalize();
+  const over = (B, p, r) => { rayTo(p); d.copy(p).sub(B.pos); return d.addScaledVector(ray, -d.dot(ray)).length() < B.radius + r; };       // covers it in the picture
   function stateOf(B) {
     let s = bodies.get(B); if (!s) bodies.set(B, s = { touches: new Map(), poked: new Map(), grips: [], two: null, call: new Map(), quiet: -9, lastWave: -9, lastSpin: -9, letGo: -9, waveSide: new Map() }); return s;
   }
 
   function touchBody(B, S, list, t, dt) {
-    u.copy(B.pos).sub(ctx.camera?.position ?? a.set(0, 0, 0)).normalize(); const R = B.radius, out = B.touches; out.length = 0;
+    viewTo(B); const R = B.radius, out = B.touches; out.length = 0;
     for (const s of list) {
       const h = s.h, far = h.palm.pos.distanceTo(B.pos) - R > .4, mine = S.grips.some(g => g.s === s);
       for (let f = 0; f < 6; f++) {
         const key = h.id + ':' + f; let T = S.touches.get(key); if (far && !T) continue;
         const j = f < 5 ? h.joints[TIP[f]] : h.palm.pos, v = f < 5 ? h.vel[TIP[f]] : h.palm.vel, r = f < 5 ? h.radii[TIP[f]] : .018 * (h.size || 1);
-        let g = gap(B, j, r); if (g > F.hover && !T) continue;
+        const slack = f === 1 && s.point && !typing(s) && !s.busy && over(B, j, r) ? F.pointSlack : F.viewSlack; let g = gap(B, j, r, slack); if (g > F.hover && !T) continue;
         if (!T) S.touches.set(key, T = { key, hand: h, finger: f, p: V(), v: V(), r, depth: -g, near: 0, age: 0, on: false, justBegan: false, justEnded: false, speed: 0, intent: 1, last: j.clone(), out: t - 1, swept: 0, told: false, began: 0, deep: 0, trail: [] });
         T.trail.push({ t, p: j.clone() }); while (T.trail.length > 2 && t - T.trail[0].t > .1) T.trail.shift();
         T.hand = h; T.r = r; b.copy(v).sub(B.vel); a.copy(j).sub(B.pos); const L = a.length() || 1e-6, into = -b.dot(a) / L, speed = b.length();
         // did it cross the ball between two frames?
-        if (!T.on && T.age && speed > .8) { c.copy(j).sub(T.last); const l2 = c.lengthSq(); if (l2 > 1e-6 && l2 < .06) { const k = clamp(d.copy(B.pos).sub(T.last).dot(c) / l2); g = Math.min(g, gap(B, d.copy(T.last).addScaledVector(c, k).clone(), r)); } }
+        if (!T.on && T.age && speed > .8) { c.copy(j).sub(T.last); const l2 = c.lengthSq(); if (l2 > 1e-6 && l2 < .06) { const k = clamp(d.copy(B.pos).sub(T.last).dot(c) / l2); g = Math.min(g, gap(B, d.copy(T.last).addScaledVector(c, k).clone(), r, slack)); } }
         const intent = f === 5 ? s.intent : Math.max(s.intent, s.point && f === 1 && !typing(s) ? 1 : 0), ahead = g - clamp(into, 0, 1.4) * F.lead * intent;
         const was = T.on; T.on = was ? ahead < F.off : ahead < (intent > .5 ? F.on : -.012);     // a busy hand must really be in it
         T.justBegan = T.on && !was; T.justEnded = was && !T.on; if (T.justEnded && (T.told || T.deep > .005)) T.out = t; if (T.justBegan) { T.age = 0; T.began = t; T.swept = 0; T.told = false; T.into = into; T.radial = into / Math.max(speed, .02); T.fresh = t - T.out > .09; }
@@ -132,7 +137,9 @@ export function createTouch(ctx) {
   // ---- holding ------------------------------------------------------------------------------------------
   const point = (g, o) => o.copy(g.mode === 'pinch' ? g.s.h.pinch.pos : g.s.h.palm.pos);
   function wants(B, S, s, t) {
-    if (s.holding && s.holding !== B) return null; const h = s.h, R = B.radius, P = h.palm; if (s.fold || (s.busy && !S.grips.length) || t - s.odd < .7 || (t - s.born < 1.2 && t - muddle < .7) || (!s.real && !S.grips.length) || (!S.grips.length && t - s.born < F.known) || t - s.born < .07 || (!S.grips.length && t - S.letGo < (S.thrown ? .5 : S.brief ? .25 : .8))) return null;   // just let go: fingers may brush together
+    if (s.holding && s.holding !== B) return null; const h = s.h, R = B.radius, P = h.palm; // a half-shut hand may also take hold, if it was followed from outside, arrived slowly, and thumb and finger are then seen to close here
+    if (P.pos.distanceTo(B.pos) - R > .07) (s.came ??= new Map()).set(B, (s.came.get(B) ?? 0) + dt); const gp = h.pinch.gap ?? 0; s.wide = Math.max(gp, (s.wide ?? gp) - dt * .04); const closed = (s.came?.get(B) ?? 0) > .3 && s.speed < .35 && s.wide - gp > .012 && t - s.born > .6;
+    if (s.fold || (s.busy && !S.grips.length) || t - s.odd < .7 || (t - s.born < 1.2 && t - muddle < .7) || (!s.real && !S.grips.length && !closed) || (!S.grips.length && t - s.born < F.known) || t - s.born < .07 || (!S.grips.length && t - S.letGo < (S.thrown ? .5 : S.brief ? .25 : .8))) return null;   // just let go: fingers may brush together
     const near = (o, reach) => S.grips.length > 0 ||  t - o.t < .28 || (t - o.t < 1.2 && o.p.distanceTo(B.pos) < R + reach + .04);           // it closed here, not on the way here
     if (s.carry < .4 || S.grips.length) {                                  // a hand that was closed all along is carrying something else
     const pg = h.pinch.strength > F.pinchOn ? gap(B, h.pinch.pos, 0) : 9; if (pg < -.012 && h.pinch.strength > .85 && s.work < .3) s.inIt ??= t; else if (pg > 0) s.inIt = null;   // fingers shut deep inside it for a while: meant, even if the closing was not seen
