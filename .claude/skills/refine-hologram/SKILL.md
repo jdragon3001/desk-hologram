@@ -3,7 +3,7 @@ name: refine-hologram
 description: Use when a desk-hologram hologram exists but looks weak, flat, fake or lifeless, or its touch feels canned ("make the fire better", "the jelly looks like plastic"), to raise it by measured before and after pictures instead of guessing.
 ---
 # Make a hologram better
-1. **Picture first.** `tools/lead.sh before <id> 20,60,85 poke`, and once on a bright clip. Open both. Copy them to `out/raw/lead/<id>-before.png`. Never edit before you have looked.
+1. **Picture first.** `tools/lead.sh before <id> 20,60,85 poke`, and once on a bright clip. Open both. Copy them to `out/raw/lead/<id>-before.png`. Never edit before you have looked. Several holograms at once: `tools/lead.sh before a,b,c 20,60,85 poke` is one wait in the shared list; run it in the background.
 2. **Name the one worst thing** in plain words, from this list, top first. Fix only that, then look again.
    1. Cannot tell what it is at 200 px: bigger shapes, stronger outline, fewer details.
    2. Washed out on a bright desk: more alpha in the core, darker shadow side; not more light.
