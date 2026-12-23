@@ -6,7 +6,7 @@
 //   3. draw   - ribbons and dashes read both textures; motion blur comes from the previous frame's textures
 //
 // You write only step 1, as GLSL (positions are BODY-LOCAL METRES):
-//   vec4 threadRest(int id, float s, vec4 h)   s 0..1 along the thread, h = 4 random numbers per thread. Returns xyz, light 0..1
+//   vec4 threadRest(int id, float s, vec4 h)   s 0..1 along the thread, h = 4 random numbers per thread. Returns xyz, light 0..1 (-1 = never drawn as a thread, moves without inertia)
 //   vec4 threadDash(int id, int layer, vec4 h) returns (place 0..1 on the thread, length m, radius m, light); light 0 hides it
 import * as THREE from 'three';
 
@@ -21,10 +21,11 @@ vec3 P(int k,int id){ return texelFetch(tRest,ivec2(k,id),0).xyz + texelFetch(tO
 vec3 P0(int k,int id){ return texelFetch(tRest0,ivec2(k,id),0).xyz + texelFetch(tOff0,ivec2(k,id),0).xyz; }
 `;
 const VIEW = /* glsl */`
-uniform mat4 uPrevMVP; uniform vec2 uRes; uniform float uShutter, uBack, uDepthR, uAperture, uFocus, uMinPx, uSize;
+uniform mat4 uPrevMVP; uniform vec2 uRes; uniform sampler2D tBack; uniform float uScene, uCover; uniform float uShutter, uBack, uDepthR, uAperture, uFocus, uMinPx, uSize;
 float pxPerM(float w){ return projectionMatrix[1][1] * uRes.y * .5 * uSize / w; }
 vec2 scr(vec4 c){ return c.xy / max(c.w,1e-4) * uRes * .5; }
 float depthFade(vec4 c){ float zc = -(modelViewMatrix * vec4(0,0,0,1)).z; return mix(1., uBack, smoothstep(-uDepthR, uDepthR, (c.w - zc) / uSize)); }
+float dayAt(vec4 c){ return uScene * texture(tBack, clamp(c.xy/max(c.w,1e-4)*.5+.5, 0., 1.)).r; }   // brightness of the room behind this point, 0..1
 float coc(float w){ return uAperture * abs(1./w - 1./uFocus) * uRes.y; }
 vec2 smear(vec4 c, vec3 prev){ vec4 q = uPrevMVP * vec4(prev,1); if (q.w < 1e-3) return vec2(0); vec2 v = (scr(c) - scr(q)) * uShutter; float l = length(v), m = uRes.y * .06; return l > m * 3. ? vec2(0) : v * min(1., m / max(l,1e-4)); }
 `;
@@ -51,10 +52,12 @@ export function createThreads({
   minPx = 1.15,                            // a thread is never drawn thinner than this; it gets fainter instead
   color = [1, .35, .56], hot = [1, .74, .72], tint = [.72, .34, .86],   // linear; tint is mixed into some threads
   light = 1, dashLight = 1,
-  glass = 0,                               // 0 = pure additive. >0: dashes also cover what is behind them (needs a target that already holds the picture)
+  glass = 0,                               // 0 = pure additive. >0: dashes bend and tint the picture behind them (call backdrop(tex) each frame)
+  cover = 0,                               // >0: threads also cover what is behind them, more so where that is bright, so they still read in daylight
+  glows = 0,                               // number of soft light balls you place with api.glow[i].set(x,y,z,power)
   back = .45, depthR = .11,                // light of the far side; metres from centre over which it falls
   shutter = .5, aperture = 0, focus = 1,   // fraction of the frame the shutter is open; lens blur
-  stiffness = 380, damping = 7, tension = 900, cushion = .012, lean = 7, drag = 10, rippleSpeed = .6,
+  stiffness = 380, damping = 7, tension = 900, inertia = .6, cushion = .012, lean = 7, drag = 10, rippleSpeed = .6,
 } = {}) {
   const N = count, M = points, group = new THREE.Group();
   const rest = [dataRT(M, N, 1), dataRT(M, N, 1)], sim = [dataRT(M, N, 2), dataRT(M, N, 2)];
@@ -70,15 +73,16 @@ export function createThreads({
 
   const simU = { tRest: { value: null }, tRest0: { value: null }, tOff: { value: null }, tVel: { value: null }, uDt: { value: 0 }, uTime: { value: 0 }, uM: { value: M }, uFresh: { value: 1 },
     uT: { value: touch.pos }, uTV: { value: touch.vel }, uRip: { value: rip }, uRipS: { value: ripS }, uAcc: { value: new THREE.Vector3() }, uWind: { value: new THREE.Vector3() }, uSpin: { value: new THREE.Vector3() },
-    uK: { value: stiffness }, uD: { value: damping }, uTen: { value: tension }, uCushion: { value: cushion }, uLean: { value: lean }, uDrag: { value: drag }, uC: { value: rippleSpeed } };
+    uK: { value: stiffness }, uD: { value: damping }, uTen: { value: tension }, uCushion: { value: cushion }, uLean: { value: lean }, uDrag: { value: drag }, uC: { value: rippleSpeed }, uInertia: { value: 0 } };
   const simMat = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, vertexShader: FS_VERT, uniforms: simU, fragmentShader: /* glsl */`
     precision highp float; precision highp int; layout(location=0) out vec4 oOff; layout(location=1) out vec4 oVel;
-    uniform sampler2D tRest, tOff, tVel; uniform int uM; uniform float uDt, uTime, uFresh, uK, uD, uTen, uCushion, uLean, uDrag, uC, uRipS[${MAX_RIPPLE}];
+    uniform sampler2D tRest, tRest0, tOff, tVel; uniform int uM; uniform float uInertia, uDt, uTime, uFresh, uK, uD, uTen, uCushion, uLean, uDrag, uC, uRipS[${MAX_RIPPLE}];
     uniform vec4 uT[${MAX_TOUCH}], uTV[${MAX_TOUCH}], uRip[${MAX_RIPPLE}]; uniform vec3 uAcc, uWind, uSpin; ${HASH}
     void main(){
       ivec2 c = ivec2(gl_FragCoord.xy); vec4 h = hash4(c.y + 77777); vec4 O = texelFetch(tOff,c,0), V = texelFetch(tVel,c,0);
       vec3 base = texelFetch(tRest,c,0).xyz, o = O.xyz, v = V.xyz; float heat = O.w;
       if (uFresh > .5 || !(dot(o,o) < 1.) || !(dot(v,v) < 1e4)) { oOff = vec4(0); oVel = vec4(0); return; }
+      vec4 was = texelFetch(tRest0,c,0), now = texelFetch(tRest,c,0); vec3 lag = was.xyz - base; float ll = length(lag); if (now.w >= 0.) o += lag * uInertia * min(1., .05/max(ll,1e-5));   // it has weight: a rest place that jumps is chased, never teleported to
       vec3 a = texelFetch(tOff,ivec2(max(c.x-1,0),c.y),0).xyz, b = texelFetch(tOff,ivec2(min(c.x+1,uM-1),c.y),0).xyz;
       float soft = mix(.45,1.35,h.x);                                             // every thread answers at its own pitch
       vec3 acc = (a + b - 2.*o) * uTen - uAcc * mix(.5,1.,h.y) - uWind * mix(3.,16.,h.z*h.z) - cross(uSpin, base) * 6.;
@@ -104,15 +108,15 @@ export function createThreads({
 
   const drawU = { ...shared, tRest: { value: null }, tOff: { value: null }, tRest0: { value: null }, tOff0: { value: null }, uM: { value: M }, uPrevMVP: { value: new THREE.Matrix4() }, uRes: { value: new THREE.Vector2(1, 1) },
     uShutter: { value: shutter }, uBack: { value: back }, uDepthR: { value: depthR }, uAperture: { value: aperture }, uFocus: { value: focus }, uMinPx: { value: minPx }, uSize: { value: 1 },
-    uWidth: { value: width }, uColor: { value: col(color) }, uHot: { value: col(hot) }, uTint: { value: col(tint) }, uLight: { value: light }, uDashLight: { value: dashLight }, uGlass: { value: glass }, uNow: { value: 0 } };
+    uWidth: { value: width }, uColor: { value: col(color) }, uHot: { value: col(hot) }, uTint: { value: col(tint) }, uLight: { value: light }, uDashLight: { value: dashLight }, uGlass: { value: glass }, uCover: { value: cover }, tBack: { value: null }, tScene: { value: null }, uScene: { value: 0 }, uGlow: { value: vec4s(Math.max(glows, 1)) }, uGlowR: { value: .02 }, uNow: { value: 0 } };
   const blend = { glslVersion: THREE.GLSL3, transparent: true, depthWrite: false, depthTest: true, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor };
 
   const ribbonMat = new THREE.ShaderMaterial({ ...blend, uniforms: drawU, vertexShader: /* glsl */`
-    precision highp int; uniform float uWidth; out vec3 vC; out vec2 vX; ${HASH} ${SAMPLE} ${VIEW} uniform vec3 uColor, uHot, uTint;
+    precision highp int; uniform float uWidth; out vec4 vK; out vec3 vC; out vec2 vX; ${HASH} ${SAMPLE} ${VIEW} uniform vec3 uColor, uHot, uTint;
     void main(){
       int id = gl_InstanceID, k = gl_VertexID >> 1; float side = float(gl_VertexID & 1)*2. - 1.; vec4 h = hash4(id);
-      vec4 R = texelFetch(tRest,ivec2(k,id),0), O = texelFetch(tOff,ivec2(k,id),0); vec3 p = R.xyz + O.xyz;
-      vec4 c = projectionMatrix * modelViewMatrix * vec4(p,1); vC = vec3(0); vX = vec2(0,1);
+      vec4 R = max(texelFetch(tRest,ivec2(k,id),0), vec4(-9,-9,-9,0)), O = texelFetch(tOff,ivec2(k,id),0); vec3 p = R.xyz + O.xyz;
+      vec4 c = projectionMatrix * modelViewMatrix * vec4(p,1); vC = vec3(0); vK = vec4(0); vX = vec2(0,1);
       if (R.w <= .001 && O.w <= 0. || c.w < .02) { gl_Position = vec4(2,2,2,1); return; }
       vec2 a = scr(projectionMatrix*modelViewMatrix*vec4(P(max(k-1,0),id),1)), b = scr(projectionMatrix*modelViewMatrix*vec4(P(min(k+1,uM-1),id),1));
       vec2 t = b - a; float l = length(t); t = l > 1e-3 ? t/l : vec2(1,0); vec2 n = vec2(-t.y,t.x);
@@ -120,11 +124,13 @@ export function createThreads({
       float blur = abs(dot(smear(c,P0(k,id)),n))*.5 + coc(c.w), B = W + blur;
       vX = vec2(side*(B+1.), B);
       vec3 col = mix(uColor, uTint, step(.72,h.w)*.6); col = mix(col, uHot, clamp(O.w*.7,0.,.8));
-      vC = col * R.w * (w / B) * depthFade(c) * mix(.55,1.45,h.y) * (1. + O.w*2.2) * smoothstep(.02,.06,c.w);
+      float day = dayAt(c), near = smoothstep(.02,.06,c.w), one = min(w/B,1.);
+      vC = col * R.w * (w / B) * depthFade(c) * mix(.55,1.45,h.y) * (1. + O.w*2.2) * near;
+      float al = clamp(R.w*1.3,0.,1.) * min(one*1.6,1.) * mix(.6,1.,h.y) * near * uCover * day; vK = vec4(pow(col, vec3(1.7)) * .5 * day, al);
       c.xy += n * vX.x / uRes * 2. * c.w; gl_Position = c;
     }`, fragmentShader: /* glsl */`
-    precision highp float; in vec3 vC; in vec2 vX; uniform float uLight; out vec4 o;
-    void main(){ o = vec4(vC * uLight * smoothstep(vX.y+.7, max(vX.y-.7,-.35), abs(vX.x)), 0.); }` });
+    precision highp float; in vec3 vC; in vec4 vK; in vec2 vX; uniform float uLight; out vec4 o;
+    void main(){ float c = 1.-smoothstep(max(vX.y-.7,-.35), vX.y+.7, abs(vX.x)), a = vK.a*c; o = vec4(vC*uLight*c + vK.rgb*a, a); }` });
   const rg = new THREE.InstancedBufferGeometry(), idx = [];
   for (let k = 0; k < M - 1; k++) idx.push(2 * k, 2 * k + 1, 2 * k + 2, 2 * k + 2, 2 * k + 1, 2 * k + 3);
   rg.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(M * 6), 3)); rg.setIndex(idx); rg.instanceCount = N;
@@ -133,12 +139,12 @@ export function createThreads({
   let dashes = null, dashMat = null;
   if (dashLayers > 0) {
     dashMat = new THREE.ShaderMaterial({ ...blend, uniforms: drawU, vertexShader: /* glsl */`
-      precision highp int; ${HASH} ${SAMPLE} ${VIEW} uniform vec3 uColor, uHot, uTint; uniform float uNow; out vec3 vC; out vec2 vX; out vec4 vD; out float vG;
+      precision highp int; ${HASH} ${SAMPLE} ${VIEW} uniform vec3 uColor, uHot, uTint; uniform float uNow; out float vDay; out vec3 vT; out vec3 vC; out vec2 vX; out vec4 vD; out float vG;
       vec3 at(float u,int id,out float heat){ float x = clamp(u,0.,1.)*float(uM-1); int k = min(int(x),uM-2); float f = x-float(k); vec4 a=texelFetch(tOff,ivec2(k,id),0), b=texelFetch(tOff,ivec2(k+1,id),0); heat=mix(a.w,b.w,f); return mix(texelFetch(tRest,ivec2(k,id),0).xyz+a.xyz, texelFetch(tRest,ivec2(k+1,id),0).xyz+b.xyz, f); }
       ${shape}
       void main(){
         int layer = gl_InstanceID / ${N}, id = gl_InstanceID - layer*${N}; vec4 h = hash4(id), g = hash4(id + layer*${N} + 424242);
-        vec4 D = threadDash(id, layer, h); vC = vec3(0); vX = vec2(0); vD = vec4(1); vG = 0.; gl_Position = vec4(2,2,2,1);
+        vec4 D = threadDash(id, layer, h); vC = vec3(0); vX = vec2(0); vD = vec4(1); vG = 0.; vDay = 0.; vT = vec3(1,0,0); gl_Position = vec4(2,2,2,1);
         float heat, q; vec3 p = at(D.x,id,heat); if (D.w <= .002) return;
         vec3 e = at(D.x+.012,id,q) - at(D.x-.012,id,q); float el = length(e); e = el > 1e-6 ? e/el : vec3(1,0,0);
         vec3 kick = normalize(g.xyz-.5) * heat*heat * .012 * (1.+sin(uNow*23.+g.w*40.)*.3); p += kick;                     // a touched dash jumps
@@ -154,34 +160,52 @@ export function createThreads({
         float spark = g.y > .93 ? 3.2 : 1.; float sweep = (L+R)*R / ((L+R+bx)*(R+by));
         vec3 col = mix(uColor, uTint, step(.6,h.w)*.75); col = mix(col, uHot, clamp((spark-1.)*.3 + heat*.6,0.,.85));
         vC = col * D.w * sweep * depthFade(c) * mix(.5,1.4,g.z) * spark * (1.+heat*2.5) * min(r/.75,1.);
-        c.xy += (t*vX.x + n*vX.y) / uRes * 2. * c.w; gl_Position = c;
+        vDay = dayAt(c); vT = vec3(t, min(D.w,1.)); c.xy += (t*vX.x + n*vX.y) / uRes * 2. * c.w; gl_Position = c;
       }`, fragmentShader: /* glsl */`
-      precision highp float; in vec3 vC; in vec2 vX; in vec4 vD; in float vG; uniform vec3 uColor; uniform float uDashLight, uGlass; out vec4 o;
+      precision highp float; in vec3 vC; in vec2 vX; in vec4 vD; in float vG, vDay; in vec3 vT; uniform vec3 uColor; uniform vec2 uRes; uniform sampler2D tScene; uniform float uScene; uniform float uDashLight, uGlass; out vec4 o;
       void main(){
-        float L = vD.x, R = vD.y; vec2 q = vec2(max(abs(vX.x)-L,0.), vX.y); float d = length(q); float cov = smoothstep(R+.7, max(R-.7,0.), d); if (cov <= 0.) discard;
+        float L = vD.x, R = vD.y; vec2 q = vec2(max(abs(vX.x)-L,0.), vX.y); float d = length(q); float cov = 1.-smoothstep(max(R-.7,0.), R+.7, d); if (cov <= 0.) discard;
         float n = vD.w, pitch = 2.*(L+R)/n, bx = (fract((vX.x+L+R)/pitch)-.5)*pitch;                                       // beads
         vec2 m = vec2(bx, vX.y)/R; float rr = min(dot(m,m),1.), z = sqrt(1.-rr), seen = smoothstep(1.2,3.5,R)*(1.-clamp(vD.z,0.,1.));
         float rim = pow(1.-z,2.2), spec = pow(max(dot(vec3(m,z), normalize(vec3(-.35,.55,.75))),0.),18.);
         float bead = mix(1., .42 + .75*rim + 2.6*spec + .25*z, seen) * mix(1., 1.-.5*smoothstep(.55,1.,rr), .7);
-        o = vec4(vC * uDashLight * cov * bead, uGlass * cov * vG * (.35+.4*rim));
+        float a = uGlass * uScene * cov * vG * vT.z * (1.-.55*clamp(vD.z,0.,1.)); vec2 bend = (vT.xy*m.x + vec2(-vT.y,vT.x)*m.y) * R * (1.6*rr + .4) * seen;
+        vec3 room = texture(tScene, clamp((gl_FragCoord.xy - bend*2.2)/uRes,0.,1.)).rgb, body = room * mix(vec3(1), vec3(.86,.5,.66)*(1.-.55*rim*seen), mix(.55,1.,vDay));
+        o = vec4(vC * uDashLight * cov * bead * mix(1.,1.25,vDay) + body * a, a);
       }` });
     const dg = new THREE.InstancedBufferGeometry(); dg.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); dg.setIndex([0, 1, 2, 0, 2, 3]); dg.instanceCount = N * dashLayers;
     dashes = new THREE.Mesh(dg, dashMat); dashes.frustumCulled = false; dashes.renderOrder = 11; group.add(dashes);
   }
 
-  // The first draw after update() fixes size and the matrix that next frame's blur starts from, whoever renders it.
-  const mvp = new THREE.Matrix4(), size = new THREE.Vector2(), scl = new THREE.Vector3(); let drawn = false, hasPrev = false;
-  ribbons.onBeforeRender = dashes ? (dashes.onBeforeRender = before) : before;
+  let glowMesh = null, glowMat = null;
+  if (glows > 0) {
+    glowMat = new THREE.ShaderMaterial({ ...blend, uniforms: drawU, vertexShader: /* glsl */`
+      precision highp int; ${VIEW} uniform vec4 uGlow[${glows}]; uniform float uGlowR; out vec2 vX; out float vP;
+      void main(){ vec4 g = uGlow[gl_InstanceID], c = modelViewMatrix * vec4(g.xyz,1); vX = position.xy; vP = g.w; if (g.w <= .001) { gl_Position = vec4(2,2,2,1); return; }
+        c.xy += position.xy * uGlowR * 4. * uSize * (.7+.3*min(g.w,2.)); c.z += .02*uSize; gl_Position = projectionMatrix * c; }`, fragmentShader: /* glsl */`
+      precision highp float; in vec2 vX; in float vP; uniform vec3 uColor, uHot; out vec4 o;
+      void main(){ float r = length(vX)*4.; if (r > 4.) discard; float e = smoothstep(4.,1.5,r), core = exp(-r*r*7.), halo = .055/(r*r+.16)*e*e; o = vec4((uHot*core*.9 + uColor*halo) * vP, 0.); }` });
+    const gg = new THREE.InstancedBufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); gg.setIndex([0, 1, 2, 0, 2, 3]); gg.instanceCount = glows;
+    glowMesh = new THREE.Mesh(gg, glowMat); glowMesh.frustumCulled = false; glowMesh.renderOrder = 12; group.add(glowMesh);
+  }
+  // A small blurred picture of how bright the room is, for daylight cover.
+  const backRT = glass || cover ? [0, 1].map(() => new THREE.WebGLRenderTarget(32, 18, { type: THREE.HalfFloatType, depthBuffer: false })) : null; let bi = 0, backFresh = true;
+  const backMat = backRT && new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, vertexShader: FS_VERT, uniforms: { t: { value: null }, was: { value: null }, k: { value: 1 } }, fragmentShader: `precision highp float; uniform sampler2D t, was; uniform float k; out vec4 o;
+    void main(){ vec2 u = gl_FragCoord.xy/vec2(32.,18.); float s = 0.; for (int y=0;y<6;y++) for (int x=0;x<6;x++) s += dot(texture(t, u + (vec2(x,y)-2.5)/vec2(110.,62.)).rgb, vec3(.2126,.7152,.0722)); s /= 36.; o = vec4(mix(texture(was,u).r, smoothstep(.03,.45,s), k)); }` });
+
+  // Each camera keeps its own last matrix, so blur is right whoever renders it and however often.
+  const cams = new WeakMap(), size = new THREE.Vector2(), scl = new THREE.Vector3(); let stamp = 0;
   function before(renderer, scene, camera) {
     const rt = renderer.getRenderTarget(); rt ? drawU.uRes.value.set(rt.width, rt.height) : drawU.uRes.value.copy(renderer.getDrawingBufferSize(size));
     drawU.uSize.value = scl.setFromMatrixScale(group.matrixWorld).x;
-    if (drawn) return; drawn = true;
-    mvp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(group.matrixWorld);
-    if (!hasPrev) drawU.uPrevMVP.value.copy(mvp);
+    let c = cams.get(camera); if (!c) cams.set(camera, c = { cur: new THREE.Matrix4(), prev: new THREE.Matrix4(), stamp: -9 });
+    if (c.stamp !== stamp) { const gap = stamp - c.stamp; c.prev.copy(c.cur); c.cur.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(group.matrixWorld); if (gap > 1 || fresh > 0) c.prev.copy(c.cur); c.stamp = stamp; }
+    drawU.uPrevMVP.value.copy(c.prev);
   }
+  for (const m of [ribbons, dashes, glowMesh]) if (m) m.onBeforeRender = before;
 
   const api = {
-    object: group, ribbons, dashes, uniforms: shared, style: drawU, physics: simU, count: N, points: M,
+    inertia, object: group, ribbons, dashes, uniforms: shared, style: drawU, physics: simU, count: N, points: M,
     /** Feed body.touches (or any list of {key,p,v,r,near,depth}). Call once per frame, before update. */
     touches(list, dt = 1 / 60) {
       for (const s of slots.values()) s.live = false;
@@ -198,19 +222,26 @@ export function createThreads({
     /** Run rest + sim. motion: { acc, vel, spin } of the body in local axes (m/s2, m/s, rad/s); all optional. */
     update(renderer, dt, motion = {}) {
       dt = Math.min(Math.max(dt, 1 / 480), 1 / 20); const old = renderer.getRenderTarget(), ac = renderer.autoClear; renderer.autoClear = false;
-      if (drawn) { drawU.uPrevMVP.value.copy(mvp); hasPrev = true; } drawn = false;
+      stamp++;
       const zero = simU.uAcc.value; motion.acc ? zero.copy(motion.acc) : zero.set(0, 0, 0); motion.vel ? simU.uWind.value.copy(motion.vel) : simU.uWind.value.set(0, 0, 0); motion.spin ? simU.uSpin.value.copy(motion.spin) : simU.uSpin.value.set(0, 0, 0);
-      drawU.tRest0.value = rest[ri].texture; ri ^= 1; pass(renderer, restMat, rest[ri]); drawU.tRest.value = simU.tRest.value = rest[ri].texture;
+      drawU.tRest0.value = simU.tRest0.value = rest[ri].texture; ri ^= 1; pass(renderer, restMat, rest[ri]); drawU.tRest.value = simU.tRest.value = rest[ri].texture;
       const n = Math.max(2, Math.ceil(dt / .0084)), h = dt / n; simU.uDt.value = h; simU.uFresh.value = fresh > 0 ? 1 : 0;
       drawU.tOff0.value = off0; copy(renderer);                               // keep last frame's offsets for the blur
-      for (let i = 0; i < n; i++) { time += h; simU.uTime.value = time; simU.tOff.value = sim[si].textures[0]; simU.tVel.value = sim[si].textures[1]; si ^= 1; pass(renderer, simMat, sim[si]); }
+      for (let i = 0; i < n; i++) { time += h; simU.uTime.value = time; simU.uInertia.value = i ? 0 : api.inertia; simU.tOff.value = sim[si].textures[0]; simU.tVel.value = sim[si].textures[1]; si ^= 1; pass(renderer, simMat, sim[si]); }
       drawU.tOff.value = sim[si].textures[0]; drawU.uNow.value = time;
       if (fresh > 0) { fresh--; drawU.tRest0.value = drawU.tRest.value; }
       for (let i = 0; i < MAX_RIPPLE; i++) if (ripS[i] > 0 && time - rip[i].w > 1.6) ripS[i] = 0;
       renderer.setRenderTarget(old); renderer.autoClear = ac;
     },
-    reset() { fresh = 2; hasPrev = false; },
-    dispose() { for (const r of [...rest, ...sim, keep]) r.dispose(); for (const m of [restMat, simMat, ribbonMat, dashMat, copyMat]) m?.dispose(); rg.dispose(); dashes?.geometry.dispose(); },
+    glow: drawU.uGlow.value,
+    /** The picture behind (linear, screen uv). Needed for glass and cover. Call once per frame before update. */
+    backdrop(renderer, tex, dt = 1 / 60) {
+      drawU.tScene.value = tex; drawU.uScene.value = tex && backRT ? 1 : 0; if (!tex || !backRT) return;
+      const old = renderer.getRenderTarget(), ac = renderer.autoClear; renderer.autoClear = false; backMat.uniforms.t.value = tex; backMat.uniforms.was.value = backRT[bi].texture; backMat.uniforms.k.value = backFresh ? 1 : 1 - Math.exp(-3 * dt); backFresh = false; bi ^= 1;
+      pass(renderer, backMat, backRT[bi]); drawU.tBack.value = backRT[bi].texture; renderer.setRenderTarget(old); renderer.autoClear = ac;
+    },
+    reset() { fresh = 2; },
+    dispose() { for (const r of [...rest, ...sim, keep, ...(backRT || [])]) r.dispose(); for (const m of [restMat, simMat, ribbonMat, dashMat, copyMat, glowMat, backMat]) m?.dispose(); rg.dispose(); dashes?.geometry.dispose(); glowMesh?.geometry.dispose(); },
   };
   const keep = dataRT(M, N, 1), off0 = keep.texture, copyMat = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, vertexShader: FS_VERT, uniforms: { t: { value: null } }, fragmentShader: 'precision highp float; uniform sampler2D t; layout(location=0) out vec4 o; void main(){ o = texelFetch(t, ivec2(gl_FragCoord.xy), 0); }' });
   function copy(renderer) { copyMat.uniforms.t.value = sim[si].textures[0]; pass(renderer, copyMat, keep); }
@@ -244,10 +275,10 @@ export function fieldLines({ radius = .11, points = 32, loose = .06, stray = .03
   vec3 shapeAll(vec3 p){ p.y *= uSquash; float a = dot(p,uPull.xyz), f = uPull.w; vec3 par = a*uPull.xyz; return (par*f + (p-par)/sqrt(max(f,.2))) * uR; }
   vec4 threadRest(int id, float s, vec4 h){
     if (isLoose(h)) {                                                         // little sprays that leave the ball
-      int b = id % ${MAX_BURST}; float age = uBurst[b].w, life = mix(.6,1.25,h.z), u = age/life; if (u >= 1. || uBurstD[b].w <= 0.) return vec4(uBurst[b].xyz*uR,0);
+      int b = id % ${MAX_BURST}; float age = uBurst[b].w, life = mix(.6,1.25,h.z), u = age/life; if (u >= 1. || uBurstD[b].w <= 0.) return vec4(uBurst[b].xyz*uR,-1);
       vec4 g = hash4(id*7+3); vec3 d = normalize(uBurstD[b].xyz + (g.xyz-.5)*1.1), side = normalize(cross(d,g.yzw-.5)); float go = uBurstD[b].w*mix(.5,1.3,g.w)*(1.-exp(-age*2.1))/2.1;
       vec3 v = normalize(d + side*sin(age*3.+g.x*6.)*.35), p = uBurst[b].xyz + d*go + side*(1.-cos(age*3.))*.12;
-      return vec4((p + v*(s-.5)*.17)*uR, 0.); }
+      return vec4((p + v*(s-.5)*.17)*uR, -1.); }
     vec3 p = seed(id,h); float rho = length(p), l = lenOf(p,h), hl = halfLen(l,h), st = hl/HALF, x = (s-.5)*2.*HALF, sg = sign(x), n = abs(x), nr; bool wild = h.y > 1.-${stray.toFixed(4)};
     if (wild) { st *= 1.9; }
     float keep = wild ? .02 : mix(.5,.22,h.z)*uSkin;
