@@ -8,3 +8,5 @@ out/raw/
 __pycache__
 .DS_Store
 vendor/models/
+video/third_party/
+out/truth/

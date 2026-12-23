@@ -15,11 +15,11 @@ float map(vec3 q){ float d=length(q-uB[0].xyz)-uB[0].w; for(int i=1;i<${N};i++) 
 vec3 nor(vec3 q){ vec2 e=vec2(.0007,-.0007); return normalize(e.xyy*map(q+e.xyy)+e.yyx*map(q+e.yyx)+e.yxy*map(q+e.yxy)+e.xxx*map(q+e.xxx)); }
 // The camera only saw what lies in front of it; that picture stands in for the whole room, folded round and blurred to the sides.
 vec3 env(vec3 r){ vec2 a=vec2(atan(r.x,-r.z)/6.2832,asin(clamp(r.y,-1.,1.))/3.1416); vec2 u=vec2(.5+a.x*1.9,.5+a.y*1.25); u=1.-abs(1.-mod(u,2.)); float bl=1.5+4.*smoothstep(.1,.5,abs(a.x)); vec3 c=uHas>.5?textureLod(uRoom,u,bl).rgb:vec3(.03,.025,.04)*(1.+r.y);
- c=c*1.25+uAmb*.10*(.6+.4*r.y); float k=max(dot(r,uKeyDir),0.); c+=uKey*(pow(k,240.)*9.+pow(k,18.)*.35); float s=smoothstep(.86,.95,dot(r,normalize(vec3(-.5,.75,.42)))); return c+vec3(.95,.98,1.)*s*.9; }
+ float h=r.y+.10*sin(r.x*3.+1.); float st=smoothstep(.02,.75,h)*.55+smoothstep(-.12,-.6,h)*.10; c=c*1.9*(.45+st)+(vec3(.93,.96,1.)*.75+uAmb)*st; float k=max(dot(r,uKeyDir),0.); c+=uKey*(pow(k,240.)*9.+pow(k,18.)*.35); float s=smoothstep(.86,.95,dot(r,normalize(vec3(-.5,.75,.42)))); float s2=smoothstep(.90,.97,dot(r,normalize(vec3(.75,.35,.55)))); return c+vec3(.95,.98,1.)*(s*1.5+s2*.55); }
 void main(){ vec3 ro=uEye, rd=normalize(p-uEye); vec3 m=1./rd, n=m*ro, k=abs(m)*${E.toFixed(3)}; float tN=max(max(-n.x-k.x,-n.y-k.y),-n.z-k.z), tF=min(min(-n.x+k.x,-n.y+k.y),-n.z+k.z); float t=max(tN,0.), d=1., mn=1.; vec3 q;
  for(int i=0;i<72;i++){ q=ro+rd*t; d=map(q); mn=min(mn,d/t); if(d<.0002||t>tF) break; t+=d*.86; } float px=1.6/(uPr[1][1]*uRes.y); if(t>tF&&mn>px) discard;
  float cov=t>tF?1.-smoothstep(0.,px,mn):1.; vec3 N=nor(q), rf=reflect(rd,N); mat3 W=mat3(uMV); float f=pow(1.-max(dot(N,-rd),0.),5.); float ao=clamp(map(q+N*.02)/.02,0.,1.); float self=clamp(map(q+rf*.03)/.03,0.,1.);
- vec3 c=env(normalize(W*rf))*mix(vec3(.80,.81,.84),vec3(1.),f)*mix(.35,1.,ao*self); gl_FragColor=vec4(c*cov,cov); vec4 cp=uPr*uMV*vec4(q,1.); gl_FragDepth=clamp(cp.z/cp.w*.5+.5,0.,1.); }`;
+ vec3 c=env(normalize(W*rf))*mix(vec3(.80,.81,.84),vec3(1.),f)*mix(.55,1.,ao*self); gl_FragColor=vec4(c*cov,cov); vec4 cp=uPr*uMV*vec4(q,1.); gl_FragDepth=clamp(cp.z/cp.w*.5+.5,0.,1.); }`;
 export default {
   id: 'liquidmetal', name: 'Liquid metal', family: 'matter', blurb: 'Draw out a thread until it snaps', color: 0xd8dce6, radius: R, body: 'float', hover: .15,
   create(ctx, body) {
@@ -33,7 +33,7 @@ export default {
     return { object: mesh, emitters: [{ pos: new THREE.Vector3(), color: new THREE.Color(.8, .85, 1), power: .05 }], solids: [],
       update(ctx, B) {
         const dt = Math.min(ctx.dt, 1 / 30), T = ctx.t, lv = clamp(B.energy, .15, 1.4), drag = Math.exp(-3.0 * dt); t2.copy(B.vel).sub(lastV).clampLength(0, .6); B.dirToLocal(t2, t2); lastV.copy(B.vel);
-        for (let i = 0; i < N; i++) { const o = b[i]; if (i) { t1.set(Math.sin(T * .5 + o.s), Math.sin(T * .43 + o.s * 1.7), Math.sin(T * .47 + o.s * 2.9)).multiplyScalar(.040 + .012 * lv); if (B.mood.asleep > .3) { t1.y = -.012; t1.multiplyScalar(1.1); } o.v.addScaledVector(t1.sub(o.p), 34 * dt); } else o.v.addScaledVector(o.p, -120 * dt);
+        for (let i = 0; i < N; i++) { const o = b[i]; if (i) { t1.set(Math.sin(T * .5 + o.s), Math.sin(T * .43 + o.s * 1.7), Math.sin(T * .47 + o.s * 2.9)).multiplyScalar(.027 + .012 * lv); if (B.mood.asleep > .3) { t1.y = -.012; t1.multiplyScalar(1.1); } o.v.addScaledVector(t1.sub(o.p), 34 * dt); } else o.v.addScaledVector(o.p, -120 * dt);
           o.v.addScaledVector(t2, -(i ? .8 : .3)); for (const t of B.touches) { if (!(t.near > .25 || t.depth > 0)) continue; t1.copy(o.p).sub(t.p); const d = t1.length() - o.r - t.r; if (d < .012) o.v.addScaledVector(t1.normalize(), (.012 - d) * 60 * dt * 6).addScaledVector(t.v, .12); }
           if (B.stretch.amount > .01) { const s = i % 2 ? 1 : -1; t1.copy(B.stretch.axis).multiplyScalar(s * Math.min(.085, B.stretch.amount * .09)); o.v.addScaledVector(t1.sub(o.p), 70 * dt * (i ? 1 : .15)); }
           o.v.multiplyScalar(drag); o.p.addScaledVector(o.v, dt).clampLength(0, .098); u.uB.value[i].set(o.p.x, o.p.y, o.p.z, o.r); }
