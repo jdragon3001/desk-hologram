@@ -35,7 +35,10 @@ void main(){ vec4 hd = texture(H, vUv); float zb = texture(B, vUv).r, any = 0., 
     vec2 b = (floor(vUv / px) + .5) * px; for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) { vec2 u = b + vec2(x, y) * px, e = (u - vUv) / px; vec4 s = texture(S, u); vec3 q = sqrt(max(texture(F, u).rgb, 0.)) - c; float w = exp(-dot(q, q) * 120. - dot(e, e) * .35) + 1e-5; if (s.x > .5) { w1 += w; zz += w * s.y; } else w0 += w; }
     m = all > .5 ? 1. : smoothstep(.35, .65, w1 / (w1 + w0)); if (w1 > 0.) z = zz / w1; }
   // hands: the tracker knows their depth and which way they go, the picture knows their outline
-  float in_ = smoothstep(.36, .5, hd.g), core = smoothstep(.62, .8, hd.g), hand = hd.r > 0. ? max(core, in_ * m) : 0., front = m; 
+  // near the outline a pixel joins the hand if its colour is nearer to the hand's middle than to what lies outside; between two fingers or in the palm there is no outside, so no cracks
+  float core = smoothstep(.62, .8, hd.g), hand = hd.r > 0. ? core : 0., front = m;
+  if (hd.r > 0. && core < 1. && hd.g > .3) { vec3 c = sqrt(max(texture(F, vUv).rgb, 0.)); float a = 0., b = 0., out_ = 0.; for (int y = -3; y <= 3; y++) for (int x = -3; x <= 3; x++) { vec2 u = vUv + vec2(x, y) * px * 1.5; float g = texture(H, u).g; vec3 q = sqrt(max(texture(F, u).rgb, 0.)) - c; float w = exp(-dot(q, q) * 90. - float(x * x + y * y) * .06); if (g > .66) a += w; else if (g < .3) { b += w; out_ += 1.; } }
+    hand = max(hand, out_ < 3. ? 1. : smoothstep(.55, .8, (a + 1e-4 * hd.g) / (a + b + 1e-4))); }
   float zo = hand > .5 ? hd.r : front > .5 ? z : zb;
   o = vec4(zo, hand, front, 1.); }`;
 

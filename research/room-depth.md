@@ -38,14 +38,37 @@ Size is one webcam's weak spot: up to 19% off. The fov reach is computed from th
 ## Real clips, by eye
 - Cafe (cup, two hands), kitchen man, dim keyboard, mug and laptop: desk grid lies on the desk, cup and person clean.
 - Found and fixed: straight-down desk was read as a wall; hands learned as part of the room left a ghost for 1.2 s; scraps of level surface counted as a desk; heavy grain made 2.2% of pixels change in 60 s.
+- Heavy grain, 60 s (tools/room/still.mjs, 05:49): 0.027% of pixels ever change (bar 0.05%), desk -0.348 (true -0.35), fov 48.7 (true 45).
 - Weak: hands lying flat on a desk are within a few cm and are not separated by the depth model. The hand tracker's own depth must do it.
 
-## Frame rate
-Bench 02:04 showed 60.0 fps on every tick with the model running (29.5 ms per run at 518 px). NOT evidence that the GPU keeps up: headless ticks stay on schedule regardless. The fence-based test (tools/room/fps.mjs) is the one to quote.
+## Field of view (05:20, tools/room/fov.mjs, vertical degrees)
+The learning model reads one picture's field of view 5-25% off, and wide lenses come out too narrow. Distance follows it: 41.5 instead of 52 put the whole room 35% too far. The hand tracker uses the same camera, so a hand's size cannot reveal the error.
+Error of tan(half angle), mean / rms:
+| Look | 10 real rooms (37.1) | 5 rendered wide views (52-62) | stage (45) |
+|---|---|---|---|
+| whole picture, grey bars, plain + flipped (old) | -6 / 10% | -25 / 25% | +6% |
+| middle cut to 4:3 | +2 / 7% | -19 / 20% | +12% |
+| squeezed to 4:3 | +11 / 14% | -5 / 7% | +21% |
+| mean of cut and squeezed | +8 / 10% | -11 / 12% | +17% |
+| mean of all three (in use) | +2 / 7% | -16 / 17% | +13% |
+
+- Over all 16 pictures together: old 16% rms, cut and squeezed 11%, all three 11%. The last two tie; the three won because real photos count more here than renders.
+- The old single reading of 41.5 is 68 degrees ACROSS, inside the usual 55-78 for webcams. The rendered views are 82-94 across, wider than usual webcams: a webcam prior makes them worse, not better. So the prior (43 tall, give or take 20%) is used for real cameras only, and every learning adds a reading for that camera (by its name, kept between visits). The storing has not been tried with a real camera.
+- Hand shape in perspective as a second cue: tried on t01 and t02 with exact joints and no noise. The misfit changes by under 0.1 mm between 35 and 65 degrees and has its minimum at 35 for a true 60. Dropped.
+- The 37.1 for the real rooms comes from the Kinect's focal length and an assumed cut, so it is approximate.
+
+## Frame rate (04:5x, tools/room/fps.mjs: time between frames the GPU has really finished, 8 s each, 1280x720, Mac shared)
+| Page | median | 95% | 99% | worst | late |
+|---|---|---|---|---|---|
+| whole app, no depth model | 16.7 ms | 19.2 | 24.2 | 32.8 | 4 of 479 |
+| whole app, depth model at 7.5 a second | 16.8 ms | 19.3 | 24.7 | 33.5 | 4 of 479 |
+
+The model costs no extra late frames. Learning itself (about a second) is not in these numbers. The earlier 60 fps figure from 02:04 was no evidence and is dropped.
 
 ## Design
-1. Learn: 18 frames, median colour, MoGe-2 on it twice (plain and flipped), sharpened to the picture's edges.
+1. Learn: 18 frames, median colour, MoGe-2 on it twice (plain and flipped) and twice more in 4:3 for the field of view, sharpened to the picture's edges.
 2. Understand: gravity from surface directions, desk = strongest level surface in reach, walls, spot, light. Desk pixels go exactly on the plane.
+3. Hands: a tracked hand's distance sets how far things in front stand out from the room (arm, held things), and its middle's colour decides which pixels near the outline are hand.
 3. Live: small model fitted per frame to the learned room on unchanged pixels, remaining error spread smoothly from known pixels. Nothing changed = no model run at all.
 4. Draw: pixels that match the room take the learned depth; changed and nearer pixels take live depth, edges chosen by the picture's own colours, with hysteresis.
 5. Heal: farther and steady 1.2 s = learned; nearer and steady 30 s = learned. Blocks that all shift = bump = relearn.
