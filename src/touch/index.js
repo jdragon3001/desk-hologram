@@ -13,7 +13,7 @@ export const FEEL = {
   pinchOn: .74, pinchOff: .5, pinchReach: .022,
   gripOn: .62, gripOff: .34, gripEase: .5, gripReach: .012,
   dwell: .055, letGo: .1, swing: .08,                  // two and three camera frames; a hand moving fast lets go at once
-  cupUp: .55, cupOff: .2, cupDwell: .2, cupDrop: .5,
+  trayUp: .3, cupUp: .55, cupOff: .2, cupDwell: .2, cupDrop: .5,
   throwAt: .6, depthDoubt: .18, throwBack: .16,             // m/s; how far back to look for the real speed of the hand
   callOpen: .5, callStill: .2, callAway: .3, callHome: .8,   // seconds of open palm: when it is away / when it is at home
   waveSpeed: .62, spinSpeed: .3, clapSpeed: .7,
@@ -137,7 +137,12 @@ export function createTouch(ctx) {
   // ---- holding ------------------------------------------------------------------------------------------
   const point = (g, o) => o.copy(g.mode === 'pinch' ? g.s.h.pinch.pos : g.s.h.palm.pos);
   function wants(B, S, s, t) {
-    if (s.holding && s.holding !== B) return null; const h = s.h, R = B.radius, P = h.palm; if (s.fold || (s.busy && !S.grips.length) || t - s.odd < .7 || (t - s.born < 1.2 && t - muddle < .7) || (!s.real && !S.grips.length) || (!S.grips.length && t - s.born < F.known) || t - s.born < .07 || (!S.grips.length && t - S.letGo < (S.thrown ? .5 : S.brief ? .25 : .8))) return null;   // just let go: fingers may brush together
+    if (s.holding && s.holding !== B) return null; const h = s.h, R = B.radius, P = h.palm;
+    // an open palm held slowly under it is a sign of its own: typing palms face down. A palm seen edge-on reads far less turned up than it is (.3-.6 instead of 1), so the other guards would refuse it
+    a.copy(B.pos).sub(P.pos); const tray = !S.grips.length && !s.fold && !s.busy && !(t - s.odd < .4) && P.up > F.trayUp && P.open > .55 && s.drift < .25 && a.y > R * .45 && a.y < R + .075 && Math.hypot(a.x, a.z) < Math.max(.05, R * .8);
+    s.tray = tray ? (s.tray ?? 0) + ctx.dt : Math.max(0, (s.tray ?? 0) - ctx.dt * 3); if (!S.grips.length && h.confidence < .5) return null;      // fading: the camera has lost it and this is a guess
+    if (tray && s.tray > .4 - F.cupDwell && t - S.letGo > .8) return 'cup';
+    if (s.fold || (s.busy && !S.grips.length) || t - s.odd < .7 || (t - s.born < 1.2 && t - muddle < .7) || (!s.real && !S.grips.length) || (!S.grips.length && t - s.born < F.known) || t - s.born < .07 || (!S.grips.length && t - S.letGo < (S.thrown ? .5 : S.brief ? .25 : .8))) return null;   // just let go: fingers may brush together
     const near = (o, reach) => S.grips.length > 0 ||  t - o.t < .28 || (t - o.t < 1.2 && o.p.distanceTo(B.pos) < R + reach + .04);           // it closed here, not on the way here
     if (s.carry < .4 || S.grips.length) {                                  // a hand that was closed all along is carrying something else
     const pg = h.pinch.strength > F.pinchOn ? gap(B, h.pinch.pos, 0) : 9; if (pg < -.012 && h.pinch.strength > .85 && s.work < .3) s.inIt ??= t; else if (pg > 0) s.inIt = null;   // fingers shut deep inside it for a while: meant, even if the closing was not seen
@@ -207,7 +212,7 @@ export function createTouch(ctx) {
       if (g.mode === 'pinch') { { const o = h.pinch.gap ?? 0; g.open = o < g.open ? o : g.open + (o - g.open) * Math.min(1, dt / 2.5); } bad = pin < (S.two ? .3 : F.pinchOff) && (h.pinch.gap ?? 1) > g.open + .011 && h.grip < .72 || (g.rush > .7 && pin < .58 && h.grip < .6);   // fingers opening in a fast move: a throw, do not wait
         }
       else if (g.mode === 'grab') { g.tight = Math.max(h.grip, (g.tight ?? h.grip) * Math.exp(-dt / 5)); bad = h.grip < Math.max(F.gripOff, g.tight * F.gripEase) || (g.rush > .7 && h.grip < .5); }   // a resting hand stays half closed, so letting go is judged against how tight it was;
-      else { a.copy(B.pos).sub(P.pos); bad = P.up < F.cupOff || P.vel.y < -F.cupDrop || a.length() > B.radius + .1 || h.grip > .92; }
+      else { a.copy(B.pos).sub(P.pos); bad = P.up < F.cupOff || P.vel.y < -F.cupDrop || a.length() > B.radius + .1; }      // a hand that closes around it goes on holding it
       g.bad = bad ? g.bad + dt : 0; point(g, a); if (!(h.lost > .045)) g.trail.push({ t, p: a.clone().add(P.pos).multiplyScalar(.5) }); while (g.trail.length > 1 && t - g.trail[0].t > .5) g.trail.shift();
       g.last.copy(a); g.lastV.copy(P.vel); const rising = s.speed > .5 && s.speed > (g.slow ?? 0) * 1.15; g.slow = (g.slow ?? s.speed) + (s.speed - (g.slow ?? s.speed)) * Math.min(1, dt / .05);
       const wait = g.rush > .7 && !S.two ? .03 : F.letGo; if (g.bad >= wait + (rising ? F.swing : 0)) drop(B, S, g, t);      // still speeding up: a throw in the making, let it reach its peak
@@ -237,7 +242,7 @@ export function createTouch(ctx) {
       const h = s.h, P = h.palm; if (s.holding) { S.call.delete(s.id); continue; } a.copy(B.pos).sub(P.pos); const dist = a.length(); a.divideScalar(dist || 1);
       // call: an open palm, held still, turned up or shown to it or to the camera
       b.copy(ctx.camera?.position ?? b.set(0, 0, 0)).sub(P.pos).normalize(); const show = Math.max(P.normal.dot(a), P.normal.dot(b)), up = P.up > .6, high = s.lift > .03;
-      const asks = !s.fold && !s.busy && P.open > .5 && s.drift < F.callStill && high && dist < 1.6 && !B.held && !B.calling5 && (away ? (up || show > .6) && dist > B.radius + .06 : up && s.drift < .1 && dist < .7 && dist > B.radius + .1 && P.open > .65);
+      const asks = !s.fold && !s.busy && P.open > .5 && s.drift < F.callStill && high && dist < 1.6 && !B.held && !B.calling5 && (away ? (up || show > .6 || (P.up > F.trayUp && P.open > .55 && !(t - s.odd < .4))) && dist > B.radius + .06 : up && s.drift < .1 && dist < .7 && dist > B.radius + .1 && P.open > .65);
       let k = S.call.get(s.id) ?? 0; k = asks ? k + dt : Math.max(0, k - dt * 3); S.call.set(s.id, k); if (k > (away ? F.callOpen : F.callHome)) { S.call.set(s.id, -1.2); emit('call', B, { hand: h, amount: 1 }); }
       // wave: a flat hand pushing the air through where it floats
       const v = P.vel, sp = s.speed; if (sp > F.waveSpeed && P.open > .4 && !list.some(k => k !== s && k.h.palm.open > .3 && k.speed > .25 && k.h.palm.vel.dot(v) < -.5 * k.speed * sp) && !B.held && !s.fold && !s.busy && !(t - s.odd < .4) && s.work < .4 && t - S.lastWave > .8 && t - s.born > .1) {
