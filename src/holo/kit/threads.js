@@ -110,7 +110,7 @@ export function createThreads({
 
   const drawU = { ...shared, tRest: { value: null }, tOff: { value: null }, tRest0: { value: null }, tOff0: { value: null }, uM: { value: M }, uPrevMVP: { value: new THREE.Matrix4() }, uRes: { value: new THREE.Vector2(1, 1) },
     uShutter: { value: shutter }, uBack: { value: back }, uDepthR: { value: depthR }, uAperture: { value: aperture }, uFocus: { value: focus }, uMinPx: { value: minPx }, uSize: { value: 1 },
-    uWidth: { value: width }, uColor: { value: col(color) }, uHot: { value: col(hot) }, uTint: { value: col(tint) }, uDim: { value: col(dim) }, uRush: { value: 0 }, uLight: { value: light }, uDashLight: { value: dashLight }, uGlass: { value: glass }, uCover: { value: cover }, uBold: { value: bold }, tBack: { value: null }, tScene: { value: null }, uScene: { value: 0 }, uGlow: { value: vec4s(Math.max(glows, 1)) }, uGlowR: { value: .02 }, uNow: { value: 0 } };
+    uWidth: { value: width }, uColor: { value: col(color) }, uHot: { value: col(hot) }, uTint: { value: col(tint) }, uDim: { value: col(dim) }, uRush: { value: 0 }, uSpark: { value: new THREE.Vector4(0, 0, 0, 0) }, uLight: { value: light }, uDashLight: { value: dashLight }, uGlass: { value: glass }, uCover: { value: cover }, uBold: { value: bold }, tBack: { value: null }, tScene: { value: null }, uScene: { value: 0 }, uGlow: { value: vec4s(Math.max(glows, 1)) }, uGlowR: { value: .02 }, uNow: { value: 0 } };
   const blend = { glslVersion: THREE.GLSL3, transparent: true, depthWrite: false, depthTest: true, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor };
 
   const ribbonMat = new THREE.ShaderMaterial({ ...blend, uniforms: drawU, vertexShader: /* glsl */`
@@ -132,7 +132,7 @@ export function createThreads({
       float al = clamp(R.w*1.5 + .35*day*step(.02,R.w),0.,1.) * min(one*1.8,1.) * mix(.65,1.,h.y) * near * uCover * day; vec3 ink = pow(col, vec3(2.4)) * .42 * day;
       if (bd > 0.) {                                                                // deep ink on a light wall, bright thread on a dark shirt, both nearly solid
         vec3 deep = mix(mix(vec3(.50,.012,.20), vec3(.20,.015,.42), step(.62,h.w)), vec3(.62,.05,.06), step(.9,h.w)), pale = mix(vec3(.95,.30,.66), vec3(.62,.36,.98), step(.62,h.w));
-        float knot = smoothstep(1.2,3.2,R.w), al2 = clamp(R.w*2.2,0.,1.) * min(one*2.2,1.) * mix(.6,1.,h.y) * near * uCover;
+        float knot = smoothstep(1.2,3.2,R.w), al2 = clamp(R.w*2.2,0.,1.) * min(one*1.6,1.) * mix(.45,1.,h.y) * near * uCover;
         ink = mix(ink, mix(mix(pale, deep, smoothstep(.12,.6,day)), uHot, knot*.8), bd); al = mix(al, al2, bd); vC *= mix(1., mix(.7,.25,day), bd); }
       vC *= keep; vK = vec4(ink, al*keep);
       c.xy += n * vX.x / uRes * 2. * c.w; gl_Position = c;
@@ -147,30 +147,36 @@ export function createThreads({
   let dashes = null, dashMat = null;
   if (dashLayers > 0) {
     dashMat = new THREE.ShaderMaterial({ ...blend, uniforms: drawU, vertexShader: /* glsl */`
-      precision highp int; ${HASH} ${SAMPLE} ${VIEW} uniform vec3 uColor, uHot, uTint; uniform float uNow, uRush; out float vDay, vBold; out vec3 vT; out vec3 vC; out vec2 vX; out vec4 vD; out float vG;
+      precision highp int; ${HASH} ${SAMPLE} ${VIEW} uniform vec3 uColor, uHot, uTint; uniform float uNow, uRush; uniform vec4 uSpark, uGlow[${Math.max(glows, 1)}]; out vec4 vSolid; out float vDay, vBold; out vec3 vT; out vec3 vC; out vec2 vX; out vec4 vD; out float vG;
       vec3 at(float u,int id,out float heat){ float x = clamp(u,0.,1.)*float(uM-1); int k = min(int(x),uM-2); float f = x-float(k); vec4 a=texelFetch(tOff,ivec2(k,id),0), b=texelFetch(tOff,ivec2(k+1,id),0); heat=mix(a.w,b.w,f); return mix(texelFetch(tRest,ivec2(k,id),0).xyz+a.xyz, texelFetch(tRest,ivec2(k+1,id),0).xyz+b.xyz, f); }
       ${shape}
       void main(){
         int layer = gl_InstanceID / ${N}, id = gl_InstanceID - layer*${N}; vec4 h = hash4(id), g = hash4(id + layer*${N} + 424242);
-        vec4 D = threadDash(id, layer, h); vC = vec3(0); vX = vec2(0); vD = vec4(1); vG = 0.; vDay = 0.; vBold = boldAt(); vT = vec3(1,0,0); gl_Position = vec4(2,2,2,1);
+        vec4 D = threadDash(id, layer, h); vC = vec3(0); vX = vec2(0); vD = vec4(1); vG = 0.; vDay = 0.; vBold = boldAt(); vSolid = vec4(0); vT = vec3(1,0,0); gl_Position = vec4(2,2,2,1);
         float heat, q; vec3 p = at(D.x,id,heat); if (D.w <= .002) return;
+        vec4 b = hash4(id*5 + layer*3571 + 90001); float stay = 1. - smoothstep(-.08, 0., b.w - mix(1.09,.66,vBold)); if (stay <= .003) return;   // a third fewer in a bright room, so the threads show between them
+        D.y *= mix(1., mix(.4,2.1,b.x*b.x), vBold); D.z *= mix(1., mix(1.1,.7,b.x*b.x), vBold);
         vec3 e = at(D.x+.012,id,q) - at(D.x-.012,id,q); float el = length(e); e = el > 1e-6 ? e/el : vec3(1,0,0); e = normalize(e + (g.zxy-.5) * .75);
         vec3 kick = normalize(g.xyz-.5) * heat*heat * .008 * (1.+sin(uNow*23.+g.w*40.)*.3); p += kick;                     // a touched dash jumps
         e = normalize(e + (g.yzw-.5) * heat * 1.2);
         vec4 c = projectionMatrix*modelViewMatrix*vec4(p,1), ca = projectionMatrix*modelViewMatrix*vec4(p-e*D.y*.5,1), cb = projectionMatrix*modelViewMatrix*vec4(p+e*D.y*.5,1);
         if (min(c.w,min(ca.w,cb.w)) < .02) return;
         vec2 t = scr(cb)-scr(ca); float l = length(t); t = l > 1e-3 ? t/l : vec2(1,0); vec2 n = vec2(-t.y,t.x);
-        float r = D.z * pxPerM(c.w) * (1. + .2*vBold), R = max(r,.75), L = max(l*.5 - r, 0.);
+        float r = D.z * pxPerM(c.w) , R = max(r,.75), L = max(l*.5 - r, 0.);
         float x = D.x*float(uM-1); int k = clamp(int(x+.5),0,uM-1); vec2 v = smear(c, P0(k,id)+kick + (p-kick-P(k,id)));
         float bx = abs(dot(v,t))*.5 + min(el/.024*uRush*uShutter*.5*pxPerM(c.w), R*3.), by = min(abs(dot(v,n))*.5, R*.45) + coc(c.w);
         vec2 s = vec2(position.x,position.y), ext = vec2(L+R+bx+1.5, R+by+1.5);
-        vX = s*ext; vD = vec4(L+bx, R+by, bx/max(R,1.), floor(2.5 + g.x*2.)); vG = min(r/.75,1.) * (r > 1.5 ? 1. : .8);
+        vX = s*ext; vD = vec4(L+bx, R+by, bx/max(R,1.), vBold > .5 ? clamp(floor((L+R)/R*.85 + .5), 1., 7.) : floor(2.5 + g.x*2.)); vG = min(r/.75,1.) * (r > 1.5 ? 1. : .8) * stay;
+        if (vBold > 0.) {                                                            // no two alike, and lit from the burst: bright beside the finger and the knots, dark further out
+          float lit = uSpark.w * exp(-distance(p,uSpark.xyz)/.045); for (int i=0;i<${Math.max(glows, 1)};i++) lit += min(uGlow[i].w,1.) * .8 * exp(-distance(p,uGlow[i].xyz)/.035); lit = min(lit,1.3);
+          float day = dayAt(c), hotOne = 1.-step(.13,b.y); vec3 c0 = b.y < .13 ? vec3(1.,.86,.80) : b.y < .38 ? vec3(.42,.02,.20) : b.y < .50 ? vec3(.36,.16,.80) : mix(vec3(.90,.30,.58), vec3(.72,.12,.40), b.z);
+          c0 *= mix(vec3(1), vec3(.92,.45,.72), day*(1.-hotOne)) * mix(.6,1.15,g.z) * mix(.55,1.35,min(lit,1.)); vSolid = vec4(mix(c0, uHot, .6*smoothstep(.45,1.2,lit)), max(hotOne*.8, smoothstep(.35,1.1,lit))); }
         float spark = g.y > .93 ? 3.2 : 1.; float sweep = (L+R)*R / ((L+R+bx)*(R+by));
         vec3 col = mix(uColor, uTint, .35 + .6*step(.5,h.w)); col = mix(col, uHot, clamp((spark-1.)*.3 + heat*.6,0.,.85));
-        vC = col * D.w * sweep * depthFade(c) * (.35 + 2.4*pow(g.z,4.)) * spark * (1.+heat*1.7) * min(r/.75,1.);
+        vC = col * D.w * sweep * depthFade(c) * (.35 + 2.4*pow(g.z,4.)) * spark * (1.+heat*1.7) * min(r/.75,1.) * stay;
         vDay = dayAt(c); vT = vec3(t, min(D.w,1.)); c.xy += (t*vX.x + n*vX.y) / uRes * 2. * c.w; gl_Position = c;
       }`, fragmentShader: /* glsl */`
-      precision highp float; in vec3 vC; in vec2 vX; in vec4 vD; in float vG, vDay, vBold; in vec3 vT; uniform vec3 uColor; uniform vec2 uRes; uniform sampler2D tScene; uniform float uScene; uniform float uDashLight, uGlass; out vec4 o;
+      precision highp float; in vec3 vC; in vec2 vX; in vec4 vD; in float vG, vDay, vBold; in vec4 vSolid; in vec3 vT; uniform vec3 uColor, uHot; uniform vec2 uRes; uniform sampler2D tScene; uniform float uScene; uniform float uDashLight, uGlass; out vec4 o;
       void main(){
         float L = vD.x, R = vD.y; vec2 q = vec2(max(abs(vX.x)-L,0.), vX.y); float d = length(q); float cov = 1.-smoothstep(max(R-.7,0.), R+.7, d); if (cov <= 0.) discard;
         float n = vD.w, pitch = 2.*(L+R)/n, bx = (fract((vX.x+L+R)/pitch)-.5)*pitch;                                       // beads
@@ -180,7 +186,7 @@ export function createThreads({
         float a = uGlass * uScene * mix(.55,.9,vDay) * cov * vG * vT.z * (1.-.55*clamp(vD.z,0.,1.)); vec2 bend = (vT.xy*m.x + vec2(-vT.y,vT.x)*m.y) * R * (1.6*rr + .4) * seen;
         vec3 room = texture(tScene, clamp((gl_FragCoord.xy - bend*2.2)/uRes,0.,1.)).rgb, body = room * mix(vec3(1), vec3(.86,.5,.66)*(1.-.55*rim*seen), mix(.55,1.,vDay));
         if (vBold > 0.) {                                                           // milk glass with a dark edge: solid in daylight
-          float a2 = cov * vG * smoothstep(0.,.35,vT.z) * (1.-.4*clamp(vD.z,0.,1.)); vec3 solid = mix(vec3(.93,.34,.62), vec3(.80,.10,.40), vDay) * (.75 + .5*z*z); solid = mix(solid, mix(vec3(.55,.08,.34), vec3(.26,.01,.14), vDay), rim*seen);
+          float a2 = cov * vG * smoothstep(0.,.35,vT.z) * (1.-.4*clamp(vD.z,0.,1.)); vec3 solid = vSolid.rgb * (.7 + .5*z*z); solid = mix(solid, vSolid.rgb*vec3(.34,.16,.30), rim*seen); solid += uHot * vSolid.a * pow(z,5.) * mix(.25,.7,seen);
           body = mix(body, solid, vBold); a = mix(a, a2*.94, vBold); }
         o = vec4(vC * uDashLight * cov * bead * mix(1.,1.25,vDay) * (1.-.35*vBold) + body * a, a);
       }` });
@@ -231,10 +237,12 @@ export function createThreads({
         s.live = true; const on = t.depth > 0 ? 1 : Math.min(1, Math.max(0, t.near ?? 1)); s.on = Math.max(on, s.on - dt * 8);
         touch.pos[s.i].set(t.p.x, t.p.y, t.p.z, t.r ?? .008); touch.vel[s.i].set(t.v?.x || 0, t.v?.y || 0, t.v?.z || 0, s.on);
       }
+      const sp = drawU.uSpark.value; let top = null; for (const s of slots.values()) if (s.live && (!top || s.on > top.on)) top = s; sp.w = Math.max(0, sp.w - dt * 1.4);   // where the light of a touch sits; it lingers after the finger has gone
+      if (top && top.on >= sp.w) { const q = touch.pos[top.i]; sp.set(q.x, q.y, q.z, top.on); }
       for (const [k, s] of slots) if (!s.live) { s.on -= dt * 14; touch.vel[s.i].w = Math.max(0, s.on); if (s.on <= 0) slots.delete(k); }
     },
     /** A ring that runs outward from p (local metres). strength ~1 = a firm poke. */
-    ripple(p, strength = 1) { const i = ripN++ % MAX_RIPPLE; rip[i].set(p.x, p.y, p.z, time); ripS[i] = strength; },
+    ripple(p, strength = 1) { const i = ripN++ % MAX_RIPPLE; rip[i].set(p.x, p.y, p.z, time); ripS[i] = strength; drawU.uSpark.value.set(p.x, p.y, p.z, Math.min(1.2, .6 + strength * .5)); },
     /** Run rest + sim. motion: { acc, vel, spin } of the body in local axes (m/s2, m/s, rad/s); all optional. */
     update(renderer, dt, motion = {}) {
       dt = Math.min(Math.max(dt, 1 / 480), 1 / 20); const old = renderer.getRenderTarget(), ac = renderer.autoClear; renderer.autoClear = false;
