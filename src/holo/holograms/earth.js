@@ -1,0 +1,2 @@
+import * as THREE from 'three';
+export default { id:'earth', name:'Earth', family:'place', blurb:'stub', color:0x88aaff, radius:.11, hover:.17, create(ctx,b){ const m=new THREE.Mesh(new THREE.SphereGeometry(.1,64,32), new THREE.ShaderMaterial({vertexShader:'varying vec3 n; void main(){n=normal;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:'varying vec3 n; void main(){gl_FragColor=vec4(n*.5+.5,1.);}'})); return {object:m, emitters:[{pos:new THREE.Vector3(),color:new THREE.Color(.5,.7,1),power:1}], update(){}, dispose(){}}; } };

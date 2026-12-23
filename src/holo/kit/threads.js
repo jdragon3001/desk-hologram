@@ -1,0 +1,269 @@
+// GPU threads: N curves of M points, pushed by fingers, drawn as hair-thin light with beaded dashes on them.
+//
+// Three steps per frame, all on the GPU:
+//   1. rest   - your GLSL says where each point of each thread wants to be        (texture M x N)
+//   2. sim    - a damped spring per point carries it away from that place and back (touch, ripples, throw)
+//   3. draw   - ribbons and dashes read both textures; motion blur comes from the previous frame's textures
+//
+// You write only step 1, as GLSL (positions are BODY-LOCAL METRES):
+//   vec4 threadRest(int id, float s, vec4 h)   s 0..1 along the thread, h = 4 random numbers per thread. Returns xyz, light 0..1
+//   vec4 threadDash(int id, int layer, vec4 h) returns (place 0..1 on the thread, length m, radius m, light); light 0 hides it
+import * as THREE from 'three';
+
+export const MAX_TOUCH = 12, MAX_RIPPLE = 6;
+
+const HASH = /* glsl */`
+vec4 hash4(int id){ uvec4 v = uvec4(uint(id)+1u) * uvec4(1597334673u,3812015801u,2798796415u,1979697957u); v ^= v>>15u; v *= 2246822519u; v ^= v>>13u; v *= 3266489917u; v ^= v>>16u; return vec4(v) / 4294967296.; }
+`;
+const SAMPLE = /* glsl */`
+uniform sampler2D tRest, tOff, tRest0, tOff0; uniform int uM;
+vec3 P(int k,int id){ return texelFetch(tRest,ivec2(k,id),0).xyz + texelFetch(tOff,ivec2(k,id),0).xyz; }
+vec3 P0(int k,int id){ return texelFetch(tRest0,ivec2(k,id),0).xyz + texelFetch(tOff0,ivec2(k,id),0).xyz; }
+`;
+const VIEW = /* glsl */`
+uniform mat4 uPrevMVP; uniform vec2 uRes; uniform float uShutter, uBack, uDepthR, uAperture, uFocus, uMinPx, uSize;
+float pxPerM(float w){ return projectionMatrix[1][1] * uRes.y * .5 * uSize / w; }
+vec2 scr(vec4 c){ return c.xy / max(c.w,1e-4) * uRes * .5; }
+float depthFade(vec4 c){ float zc = -(modelViewMatrix * vec4(0,0,0,1)).z; return mix(1., uBack, smoothstep(-uDepthR, uDepthR, (c.w - zc) / uSize)); }
+float coc(float w){ return uAperture * abs(1./w - 1./uFocus) * uRes.y; }
+vec2 smear(vec4 c, vec3 prev){ vec4 q = uPrevMVP * vec4(prev,1); if (q.w < 1e-3) return vec2(0); vec2 v = (scr(c) - scr(q)) * uShutter; float l = length(v), m = uRes.y * .06; return l > m * 3. ? vec2(0) : v * min(1., m / max(l,1e-4)); }
+`;
+
+const FS_VERT = `void main(){ gl_Position = vec4(position.xy, 0., 1.); }`;
+let fsScene, fsCam, fsMesh;
+function pass(renderer, material, target) {
+  if (!fsScene) {
+    fsScene = new THREE.Scene(); fsScene.matrixWorldAutoUpdate = false; fsCam = new THREE.Camera();
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
+    fsMesh = new THREE.Mesh(g); fsMesh.frustumCulled = false; fsScene.add(fsMesh);
+  }
+  fsMesh.material = material; renderer.setRenderTarget(target); renderer.render(fsScene, fsCam);
+}
+const dataRT = (w, h, count) => new THREE.WebGLRenderTarget(w, h, { count, type: THREE.FloatType, format: THREE.RGBAFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false, generateMipmaps: false });
+const vec4s = n => Array.from({ length: n }, () => new THREE.Vector4());
+
+export function createThreads({
+  count = 800, points = 32,
+  shape,                                   // GLSL with threadRest and threadDash, plus any uniforms it declares
+  uniforms = {},                           // those uniforms, live: change .value whenever you like
+  dashLayers = 1,                          // dashes per thread; 0 = none
+  width = .0007,                           // metres, thread thickness
+  minPx = 1.15,                            // a thread is never drawn thinner than this; it gets fainter instead
+  color = [1, .35, .56], hot = [1, .74, .72], tint = [.72, .34, .86],   // linear; tint is mixed into some threads
+  light = 1, dashLight = 1,
+  glass = 0,                               // 0 = pure additive. >0: dashes also cover what is behind them (needs a target that already holds the picture)
+  back = .45, depthR = .11,                // light of the far side; metres from centre over which it falls
+  shutter = .5, aperture = 0, focus = 1,   // fraction of the frame the shutter is open; lens blur
+  stiffness = 380, damping = 7, tension = 900, cushion = .012, lean = 7, drag = 10, rippleSpeed = .6,
+} = {}) {
+  const N = count, M = points, group = new THREE.Group();
+  const rest = [dataRT(M, N, 1), dataRT(M, N, 1)], sim = [dataRT(M, N, 2), dataRT(M, N, 2)];
+  let ri = 0, si = 0, fresh = 2, time = 0;
+  const touch = { pos: vec4s(MAX_TOUCH), vel: vec4s(MAX_TOUCH) }, rip = vec4s(MAX_RIPPLE), ripS = new Float32Array(MAX_RIPPLE); let ripN = 0;
+  const slots = new Map();                 // touch key -> slot, so a finger that leaves fades instead of vanishing
+  const col = c => new THREE.Color().setRGB(...(c.isColor ? c.toArray() : c));
+  const shared = { ...uniforms };
+
+  const restMat = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, vertexShader: FS_VERT, uniforms: { ...shared, uMf: { value: M } }, fragmentShader: /* glsl */`
+    precision highp float; precision highp int; uniform float uMf; layout(location=0) out vec4 o; ${HASH} ${shape}
+    void main(){ ivec2 c = ivec2(gl_FragCoord.xy); o = threadRest(c.y, float(c.x)/(uMf-1.), hash4(c.y)); }` });
+
+  const simU = { tRest: { value: null }, tRest0: { value: null }, tOff: { value: null }, tVel: { value: null }, uDt: { value: 0 }, uTime: { value: 0 }, uM: { value: M }, uFresh: { value: 1 },
+    uT: { value: touch.pos }, uTV: { value: touch.vel }, uRip: { value: rip }, uRipS: { value: ripS }, uAcc: { value: new THREE.Vector3() }, uWind: { value: new THREE.Vector3() }, uSpin: { value: new THREE.Vector3() },
+    uK: { value: stiffness }, uD: { value: damping }, uTen: { value: tension }, uCushion: { value: cushion }, uLean: { value: lean }, uDrag: { value: drag }, uC: { value: rippleSpeed } };
+  const simMat = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, vertexShader: FS_VERT, uniforms: simU, fragmentShader: /* glsl */`
+    precision highp float; precision highp int; layout(location=0) out vec4 oOff; layout(location=1) out vec4 oVel;
+    uniform sampler2D tRest, tOff, tVel; uniform int uM; uniform float uDt, uTime, uFresh, uK, uD, uTen, uCushion, uLean, uDrag, uC, uRipS[${MAX_RIPPLE}];
+    uniform vec4 uT[${MAX_TOUCH}], uTV[${MAX_TOUCH}], uRip[${MAX_RIPPLE}]; uniform vec3 uAcc, uWind, uSpin; ${HASH}
+    void main(){
+      ivec2 c = ivec2(gl_FragCoord.xy); vec4 h = hash4(c.y + 77777); vec4 O = texelFetch(tOff,c,0), V = texelFetch(tVel,c,0);
+      vec3 base = texelFetch(tRest,c,0).xyz, o = O.xyz, v = V.xyz; float heat = O.w;
+      if (uFresh > .5 || !(dot(o,o) < 1.) || !(dot(v,v) < 1e4)) { oOff = vec4(0); oVel = vec4(0); return; }
+      vec3 a = texelFetch(tOff,ivec2(max(c.x-1,0),c.y),0).xyz, b = texelFetch(tOff,ivec2(min(c.x+1,uM-1),c.y),0).xyz;
+      float soft = mix(.45,1.35,h.x);                                             // every thread answers at its own pitch
+      vec3 acc = (a + b - 2.*o) * uTen - uAcc * mix(.5,1.,h.y) - uWind * mix(3.,16.,h.z*h.z) - cross(uSpin, base) * 6.;
+      vec3 p = base + o; float glow = 0.;
+      for (int i=0;i<${MAX_RIPPLE};i++) { if (uRipS[i] <= 0.) continue;           // a poke: a ring of push runs outward
+        vec3 d = p - uRip[i].xyz; float r = length(d), age = uTime - uRip[i].w, x = (r - uC*age) / .016, g = exp(-x*x) * uRipS[i] * exp(-age*3.2);
+        acc += d / max(r,1e-4) * g * 95.; glow += g * .9; }
+      for (int i=0;i<${MAX_TOUCH};i++) { float on = uTV[i].w; if (on <= 0.) continue;
+        vec3 d = p - uT[i].xyz; float r = length(d); vec3 n = d / max(r,1e-4); float R = uT[i].w, rc = R + uCushion;
+        float q = clamp((rc*1.9 - r) / (rc*.9), 0., 1.);                          // dragged along by a finger sliding past
+        v += (uTV[i].xyz - v) * q * (1. - exp(-uDrag*uDt)) * on;
+        float far = r - rc; acc -= n * uLean * on * smoothstep(0.,.008,far) * exp(-max(far,0.)/.026) * mix(.5,1.5,h.w);   // static hair
+        glow += on * exp(-max(r-R,0.)/.012) * .8; }
+      acc -= uK * soft * o; v = (v + acc*uDt) * exp(-uD*uDt); o += v*uDt; p = base + o;
+      for (int i=0;i<${MAX_TOUCH};i++) { float on = uTV[i].w; if (on <= 0.) continue;   // never through the finger
+        vec3 d = p - uT[i].xyz; float r = length(d), rc = uT[i].w + uCushion * mix(.4,1.4,h.y); if (r >= rc) continue;
+        vec3 n = r > 1e-4 ? d/r : normalize(h.xyz-.5); float pen = rc - r, f = r < uT[i].w ? 1. : pow(pen/uCushion, .5);
+        vec3 m = n * pen * clamp(f,0.,1.) * (1. - exp(-55.*uDt)) * on; o += m; p += m; v += m / max(uDt,.004) * .3; }
+      float len = length(o); if (len > .16) { o *= .16/len; v *= .5; }
+      heat = max(heat * exp(-uDt*2.6), min(glow,1.6));
+      oOff = vec4(o, heat); oVel = vec4(v, 0);
+    }` });
+
+  const drawU = { ...shared, tRest: { value: null }, tOff: { value: null }, tRest0: { value: null }, tOff0: { value: null }, uM: { value: M }, uPrevMVP: { value: new THREE.Matrix4() }, uRes: { value: new THREE.Vector2(1, 1) },
+    uShutter: { value: shutter }, uBack: { value: back }, uDepthR: { value: depthR }, uAperture: { value: aperture }, uFocus: { value: focus }, uMinPx: { value: minPx }, uSize: { value: 1 },
+    uWidth: { value: width }, uColor: { value: col(color) }, uHot: { value: col(hot) }, uTint: { value: col(tint) }, uLight: { value: light }, uDashLight: { value: dashLight }, uGlass: { value: glass }, uNow: { value: 0 } };
+  const blend = { glslVersion: THREE.GLSL3, transparent: true, depthWrite: false, depthTest: true, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor };
+
+  const ribbonMat = new THREE.ShaderMaterial({ ...blend, uniforms: drawU, vertexShader: /* glsl */`
+    precision highp int; uniform float uWidth; out vec3 vC; out vec2 vX; ${HASH} ${SAMPLE} ${VIEW} uniform vec3 uColor, uHot, uTint;
+    void main(){
+      int id = gl_InstanceID, k = gl_VertexID >> 1; float side = float(gl_VertexID & 1)*2. - 1.; vec4 h = hash4(id);
+      vec4 R = texelFetch(tRest,ivec2(k,id),0), O = texelFetch(tOff,ivec2(k,id),0); vec3 p = R.xyz + O.xyz;
+      vec4 c = projectionMatrix * modelViewMatrix * vec4(p,1); vC = vec3(0); vX = vec2(0,1);
+      if (R.w <= .001 && O.w <= 0. || c.w < .02) { gl_Position = vec4(2,2,2,1); return; }
+      vec2 a = scr(projectionMatrix*modelViewMatrix*vec4(P(max(k-1,0),id),1)), b = scr(projectionMatrix*modelViewMatrix*vec4(P(min(k+1,uM-1),id),1));
+      vec2 t = b - a; float l = length(t); t = l > 1e-3 ? t/l : vec2(1,0); vec2 n = vec2(-t.y,t.x);
+      float w = uWidth * mix(.7,1.3,h.z) * .5 * pxPerM(c.w), mn = uMinPx*.5, W = max(w,mn);
+      float blur = abs(dot(smear(c,P0(k,id)),n))*.5 + coc(c.w), B = W + blur;
+      vX = vec2(side*(B+1.), B);
+      vec3 col = mix(uColor, uTint, step(.72,h.w)*.6); col = mix(col, uHot, clamp(O.w*.7,0.,.8));
+      vC = col * R.w * (w / B) * depthFade(c) * mix(.55,1.45,h.y) * (1. + O.w*2.2) * smoothstep(.02,.06,c.w);
+      c.xy += n * vX.x / uRes * 2. * c.w; gl_Position = c;
+    }`, fragmentShader: /* glsl */`
+    precision highp float; in vec3 vC; in vec2 vX; uniform float uLight; out vec4 o;
+    void main(){ o = vec4(vC * uLight * smoothstep(vX.y+.7, max(vX.y-.7,-.35), abs(vX.x)), 0.); }` });
+  const rg = new THREE.InstancedBufferGeometry(), idx = [];
+  for (let k = 0; k < M - 1; k++) idx.push(2 * k, 2 * k + 1, 2 * k + 2, 2 * k + 2, 2 * k + 1, 2 * k + 3);
+  rg.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(M * 6), 3)); rg.setIndex(idx); rg.instanceCount = N;
+  const ribbons = new THREE.Mesh(rg, ribbonMat); ribbons.frustumCulled = false; ribbons.renderOrder = 10; group.add(ribbons);
+
+  let dashes = null, dashMat = null;
+  if (dashLayers > 0) {
+    dashMat = new THREE.ShaderMaterial({ ...blend, uniforms: drawU, vertexShader: /* glsl */`
+      precision highp int; ${HASH} ${SAMPLE} ${VIEW} uniform vec3 uColor, uHot, uTint; uniform float uNow; out vec3 vC; out vec2 vX; out vec4 vD; out float vG;
+      vec3 at(float u,int id,out float heat){ float x = clamp(u,0.,1.)*float(uM-1); int k = min(int(x),uM-2); float f = x-float(k); vec4 a=texelFetch(tOff,ivec2(k,id),0), b=texelFetch(tOff,ivec2(k+1,id),0); heat=mix(a.w,b.w,f); return mix(texelFetch(tRest,ivec2(k,id),0).xyz+a.xyz, texelFetch(tRest,ivec2(k+1,id),0).xyz+b.xyz, f); }
+      ${shape}
+      void main(){
+        int layer = gl_InstanceID / ${N}, id = gl_InstanceID - layer*${N}; vec4 h = hash4(id), g = hash4(id + layer*${N} + 424242);
+        vec4 D = threadDash(id, layer, h); vC = vec3(0); vX = vec2(0); vD = vec4(1); vG = 0.; gl_Position = vec4(2,2,2,1);
+        float heat, q; vec3 p = at(D.x,id,heat); if (D.w <= .002) return;
+        vec3 e = at(D.x+.012,id,q) - at(D.x-.012,id,q); float el = length(e); e = el > 1e-6 ? e/el : vec3(1,0,0);
+        vec3 kick = normalize(g.xyz-.5) * heat*heat * .012 * (1.+sin(uNow*23.+g.w*40.)*.3); p += kick;                     // a touched dash jumps
+        e = normalize(e + (g.yzw-.5) * heat * 1.2);
+        vec4 c = projectionMatrix*modelViewMatrix*vec4(p,1), ca = projectionMatrix*modelViewMatrix*vec4(p-e*D.y*.5,1), cb = projectionMatrix*modelViewMatrix*vec4(p+e*D.y*.5,1);
+        if (min(c.w,min(ca.w,cb.w)) < .02) return;
+        vec2 t = scr(cb)-scr(ca); float l = length(t); t = l > 1e-3 ? t/l : vec2(1,0); vec2 n = vec2(-t.y,t.x);
+        float r = D.z * pxPerM(c.w), R = max(r,.75), L = max(l*.5 - r, 0.);
+        float x = D.x*float(uM-1); int k = clamp(int(x+.5),0,uM-1); vec2 v = smear(c, P0(k,id)+kick + (p-kick-P(k,id)));
+        float bx = abs(dot(v,t))*.5, by = abs(dot(v,n))*.5 + coc(c.w);
+        vec2 s = vec2(position.x,position.y), ext = vec2(L+R+bx+1.5, R+by+1.5);
+        vX = s*ext; vD = vec4(L+bx, R+by, bx/max(R,1.), floor(2.5 + g.x*2.)); vG = min(r/.75,1.) * (r > 1.5 ? 1. : .8);
+        float spark = g.y > .93 ? 3.2 : 1.; float sweep = (L+R)*R / ((L+R+bx)*(R+by));
+        vec3 col = mix(uColor, uTint, step(.6,h.w)*.75); col = mix(col, uHot, clamp((spark-1.)*.3 + heat*.6,0.,.85));
+        vC = col * D.w * sweep * depthFade(c) * mix(.5,1.4,g.z) * spark * (1.+heat*2.5) * min(r/.75,1.);
+        c.xy += (t*vX.x + n*vX.y) / uRes * 2. * c.w; gl_Position = c;
+      }`, fragmentShader: /* glsl */`
+      precision highp float; in vec3 vC; in vec2 vX; in vec4 vD; in float vG; uniform vec3 uColor; uniform float uDashLight, uGlass; out vec4 o;
+      void main(){
+        float L = vD.x, R = vD.y; vec2 q = vec2(max(abs(vX.x)-L,0.), vX.y); float d = length(q); float cov = smoothstep(R+.7, max(R-.7,0.), d); if (cov <= 0.) discard;
+        float n = vD.w, pitch = 2.*(L+R)/n, bx = (fract((vX.x+L+R)/pitch)-.5)*pitch;                                       // beads
+        vec2 m = vec2(bx, vX.y)/R; float rr = min(dot(m,m),1.), z = sqrt(1.-rr), seen = smoothstep(1.2,3.5,R)*(1.-clamp(vD.z,0.,1.));
+        float rim = pow(1.-z,2.2), spec = pow(max(dot(vec3(m,z), normalize(vec3(-.35,.55,.75))),0.),18.);
+        float bead = mix(1., .42 + .75*rim + 2.6*spec + .25*z, seen) * mix(1., 1.-.5*smoothstep(.55,1.,rr), .7);
+        o = vec4(vC * uDashLight * cov * bead, uGlass * cov * vG * (.35+.4*rim));
+      }` });
+    const dg = new THREE.InstancedBufferGeometry(); dg.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); dg.setIndex([0, 1, 2, 0, 2, 3]); dg.instanceCount = N * dashLayers;
+    dashes = new THREE.Mesh(dg, dashMat); dashes.frustumCulled = false; dashes.renderOrder = 11; group.add(dashes);
+  }
+
+  // The first draw after update() fixes size and the matrix that next frame's blur starts from, whoever renders it.
+  const mvp = new THREE.Matrix4(), size = new THREE.Vector2(), scl = new THREE.Vector3(); let drawn = false, hasPrev = false;
+  ribbons.onBeforeRender = dashes ? (dashes.onBeforeRender = before) : before;
+  function before(renderer, scene, camera) {
+    const rt = renderer.getRenderTarget(); rt ? drawU.uRes.value.set(rt.width, rt.height) : drawU.uRes.value.copy(renderer.getDrawingBufferSize(size));
+    drawU.uSize.value = scl.setFromMatrixScale(group.matrixWorld).x;
+    if (drawn) return; drawn = true;
+    mvp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(group.matrixWorld);
+    if (!hasPrev) drawU.uPrevMVP.value.copy(mvp);
+  }
+
+  const api = {
+    object: group, ribbons, dashes, uniforms: shared, style: drawU, physics: simU, count: N, points: M,
+    /** Feed body.touches (or any list of {key,p,v,r,near,depth}). Call once per frame, before update. */
+    touches(list, dt = 1 / 60) {
+      for (const s of slots.values()) s.live = false;
+      for (const t of list || []) {
+        if (t.justEnded) continue; let s = slots.get(t.key);
+        if (!s) { let i = 0; const used = new Set([...slots.values()].map(s => s.i)); while (used.has(i)) i++; if (i >= MAX_TOUCH) continue; slots.set(t.key, s = { i, on: 0 }); }
+        s.live = true; const on = t.depth > 0 ? 1 : Math.min(1, Math.max(0, t.near ?? 1)); s.on = Math.max(on, s.on - dt * 8);
+        touch.pos[s.i].set(t.p.x, t.p.y, t.p.z, t.r ?? .008); touch.vel[s.i].set(t.v?.x || 0, t.v?.y || 0, t.v?.z || 0, s.on);
+      }
+      for (const [k, s] of slots) if (!s.live) { s.on -= dt * 14; touch.vel[s.i].w = Math.max(0, s.on); if (s.on <= 0) slots.delete(k); }
+    },
+    /** A ring that runs outward from p (local metres). strength ~1 = a firm poke. */
+    ripple(p, strength = 1) { const i = ripN++ % MAX_RIPPLE; rip[i].set(p.x, p.y, p.z, time); ripS[i] = strength; },
+    /** Run rest + sim. motion: { acc, vel, spin } of the body in local axes (m/s2, m/s, rad/s); all optional. */
+    update(renderer, dt, motion = {}) {
+      dt = Math.min(Math.max(dt, 1 / 480), 1 / 20); const old = renderer.getRenderTarget(), ac = renderer.autoClear; renderer.autoClear = false;
+      if (drawn) { drawU.uPrevMVP.value.copy(mvp); hasPrev = true; } drawn = false;
+      const zero = simU.uAcc.value; motion.acc ? zero.copy(motion.acc) : zero.set(0, 0, 0); motion.vel ? simU.uWind.value.copy(motion.vel) : simU.uWind.value.set(0, 0, 0); motion.spin ? simU.uSpin.value.copy(motion.spin) : simU.uSpin.value.set(0, 0, 0);
+      drawU.tRest0.value = rest[ri].texture; ri ^= 1; pass(renderer, restMat, rest[ri]); drawU.tRest.value = simU.tRest.value = rest[ri].texture;
+      const n = Math.max(2, Math.ceil(dt / .0084)), h = dt / n; simU.uDt.value = h; simU.uFresh.value = fresh > 0 ? 1 : 0;
+      drawU.tOff0.value = off0; copy(renderer);                               // keep last frame's offsets for the blur
+      for (let i = 0; i < n; i++) { time += h; simU.uTime.value = time; simU.tOff.value = sim[si].textures[0]; simU.tVel.value = sim[si].textures[1]; si ^= 1; pass(renderer, simMat, sim[si]); }
+      drawU.tOff.value = sim[si].textures[0]; drawU.uNow.value = time;
+      if (fresh > 0) { fresh--; drawU.tRest0.value = drawU.tRest.value; }
+      for (let i = 0; i < MAX_RIPPLE; i++) if (ripS[i] > 0 && time - rip[i].w > 1.6) ripS[i] = 0;
+      renderer.setRenderTarget(old); renderer.autoClear = ac;
+    },
+    reset() { fresh = 2; hasPrev = false; },
+    dispose() { for (const r of [...rest, ...sim, keep]) r.dispose(); for (const m of [restMat, simMat, ribbonMat, dashMat, copyMat]) m?.dispose(); rg.dispose(); dashes?.geometry.dispose(); },
+  };
+  const keep = dataRT(M, N, 1), off0 = keep.texture, copyMat = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, vertexShader: FS_VERT, uniforms: { t: { value: null } }, fragmentShader: 'precision highp float; uniform sampler2D t; layout(location=0) out vec4 o; void main(){ o = texelFetch(t, ivec2(gl_FragCoord.xy), 0); }' });
+  function copy(renderer) { copyMat.uniforms.t.value = sim[si].textures[0]; pass(renderer, copyMat, keep); }
+  return api;
+}
+
+// ---- Ready-made shape: field lines between moving hubs, wrapped on a ball. Length is the magic number: 0 = shell of dashes, 1 = full threads.
+export const MAX_HUB = 6, MAX_BURST = 6, TRAIL = 16;
+export function fieldLines({ radius = .11, points = 32, loose = .06, stray = .035 } = {}) {
+  const uniforms = {
+    uR: { value: radius }, uHub: { value: vec4s(MAX_HUB) },                  // xyz in units of radius, w = pull (+ source, - sink)
+    uLen: { value: new Float32Array(TRAIL).fill(1) },                        // length 0..1, newest first, one value per 1/40 s: the change sweeps across the ball
+    uSweep: { value: new THREE.Vector4(0, 0, 0, 1) },                        // where a sweep starts (units of radius), w = seconds per radius
+    uSquash: { value: .86 }, uSkin: { value: 1 }, uTurn: { value: new THREE.Matrix3() }, uFlow: { value: 0 }, uFuzz: { value: 0 }, uCarry: { value: .3 }, uClock: { value: 0 },
+    uPinch: { value: new THREE.Vector4() },                                  // near this local point threads shrink to dashes, w = how much
+    uA: { value: new THREE.Vector3() }, uB: { value: new THREE.Vector3() }, uTaut: { value: 0 },
+    uPull: { value: new THREE.Vector4(1, 0, 0, 1) },                         // axis, stretch factor (volume kept)
+    uBurst: { value: vec4s(MAX_BURST) }, uBurstD: { value: vec4s(MAX_BURST) },   // start xyz, age; direction xyz, speed (radius/s)
+  };
+  const shape = /* glsl */`
+  uniform float uR, uLen[${TRAIL}], uSquash, uSkin, uFlow, uFuzz, uCarry, uTaut, uClock; uniform vec4 uHub[${MAX_HUB}], uSweep, uPinch, uPull, uBurst[${MAX_BURST}], uBurstD[${MAX_BURST}]; uniform mat3 uTurn; uniform vec3 uA, uB;
+  const float HALF = ${(points / 2).toFixed(1)};
+  bool isLoose(vec4 h){ return h.y < ${loose.toFixed(4)}; }
+  vec3 seed(int id, vec4 h){ float i = float(id)+.5, y = fract(i*.7548776662), a = i*2.39996323; y = 1.-2.*y; float r = sqrt(max(0.,1.-y*y)); vec3 p = vec3(cos(a)*r,y,sin(a)*r);
+    return uTurn * normalize(p + (h.xyz-.5)*.12) * (h.z < .8 ? mix(.95,1.,h.w) : mix(.4,.95,h.w)); }
+  float lenOf(vec3 s, vec4 h){ float x = clamp((distance(s,uSweep.xyz)*uSweep.w + h.x*.05)*40., 0., ${(TRAIL - 1).toFixed(1)}-.001); int k = int(x); float l = mix(uLen[k],uLen[k+1],fract(x));
+    vec3 d = s*uR - uPinch.xyz; l *= 1. - uPinch.w*exp(-dot(d,d)/(.0016)); return clamp(l,0.,1.3); }
+  float halfLen(float l, vec4 h){ return mix(.075, mix(.55,1.75,h.x), l*l*(3.-2.*min(l,1.))); }
+  vec3 field(vec3 p, out float near){ vec3 e = vec3(0); near = 9.; for (int j=0;j<${MAX_HUB};j++){ float q = uHub[j].w; if (abs(q) < .01) continue; vec3 d = p-uHub[j].xyz; float r2 = dot(d,d)+1e-5; near = min(near, r2/min(1.,abs(q)*2.)); e += q*d/(r2*sqrt(r2+.12)); } near = sqrt(near); return e; }
+  vec3 wob(vec3 p, float k){ return vec3(sin(p.y*7.+k*6.3+uClock*1.3)+sin(p.z*11.-uClock*.9+k*9.), sin(p.z*8.+k*5.1-uClock*1.1)+sin(p.x*10.+uClock+k*4.), sin(p.x*9.+k*7.7+uClock*.8)+sin(p.y*12.-uClock*1.2)); }
+  vec3 shapeAll(vec3 p){ p.y *= uSquash; float a = dot(p,uPull.xyz), f = uPull.w; vec3 par = a*uPull.xyz; return (par*f + (p-par)/sqrt(max(f,.2))) * uR; }
+  vec4 threadRest(int id, float s, vec4 h){
+    if (isLoose(h)) {                                                         // little sprays that leave the ball
+      int b = id % ${MAX_BURST}; float age = uBurst[b].w, life = mix(.6,1.25,h.z), u = age/life; if (u >= 1. || uBurstD[b].w <= 0.) return vec4(uBurst[b].xyz*uR,0);
+      vec4 g = hash4(id*7+3); vec3 d = normalize(uBurstD[b].xyz + (g.xyz-.5)*1.1), side = normalize(cross(d,g.yzw-.5)); float go = uBurstD[b].w*mix(.5,1.3,g.w)*(1.-exp(-age*2.1))/2.1;
+      vec3 v = normalize(d + side*sin(age*3.+g.x*6.)*.35), p = uBurst[b].xyz + d*go + side*(1.-cos(age*3.))*.12;
+      return vec4((p + v*(s-.5)*.17)*uR, 0.); }
+    vec3 p = seed(id,h); float rho = length(p), l = lenOf(p,h), hl = halfLen(l,h), st = hl/HALF, x = (s-.5)*2.*HALF, sg = sign(x), n = abs(x), nr; bool wild = h.y > 1.-${stray.toFixed(4)};
+    if (wild) { st *= 1.9; }
+    float keep = wild ? .02 : mix(.5,.22,h.z)*uSkin;
+    for (int i=0;i<${Math.ceil(points / 2)};i++) { float m = min(n-float(i),1.); if (m <= 0.) break;
+      vec3 e = field(p,nr); if (nr < .055) break; e = normalize(e+1e-6); vec3 e2 = field(p+e*sg*st*.5,nr); e2 = normalize(e2+1e-6 + wob(p,h.w)*uFuzz);
+      p += e2*sg*st*m*min(1.,nr/st*.8); float r = length(p); p *= mix(1., rho/max(r,1e-3), keep*smoothstep(.05,.45,nr)*m); }
+    float light = mix(.0,1.,smoothstep(.02,.45,l)) * mix(1.,smoothstep(0.,.16,s)*smoothstep(1.,.84,s),.75) * (wild ? .55 : 1.);
+    vec3 P = shapeAll(p);
+    if (uTaut > .001) { float t = s, ang = h.x*6.2832, fan = sqrt(h.w)*pow(max(sin(3.14159*t),0.),.8); vec3 ax = normalize(uB-uA+1e-5), u = normalize(cross(ax,vec3(.31,.9,.27))), w = cross(ax,u);
+      vec3 q = mix(uA,uB,t) + (u*cos(ang)+w*sin(ang))*fan*uR*mix(.95,.16,uTaut) + (h.xyz-.5)*uR*.07; P = mix(P,q,smoothstep(0.,1.,uTaut)); light = mix(light, .9, uTaut); }
+    return vec4(P, light); }
+  vec4 threadDash(int id, int layer, vec4 h){
+    if (isLoose(h)) { int b = id % ${MAX_BURST}; float u = uBurst[b].w/mix(.6,1.25,h.z); if (layer > 0 || u >= 1. || uBurstD[b].w <= 0.) return vec4(0); return vec4(.5, .15*uR, .024*uR, smoothstep(0.,.08,u)*(1.-u*u)*1.6); }
+    vec4 g = hash4(id*3+layer*7919+11); float l = lenOf(seed(id,h),h), hl = halfLen(l,h), sh = 1.-smoothstep(.04,.42,l);   // sh: 1 = pure dash
+    float lit = layer == 0 ? 1. : 0., rider = step(1.-uCarry, g.x), go = fract(g.y + uFlow*mix(.6,1.5,g.z)*sign(g.w-.2)), u = mix(go,.5,smoothstep(.15,.9,sh)), edge = smoothstep(0.,.1,go)*smoothstep(1.,.9,go);
+    float a = max(lit*sh, rider*edge*.95*(1.-sh)); return vec4(u, uR*mix(.125,.17,sh), uR*mix(.0125,.026,sh)*mix(.8,1.2,g.w), a); }
+  `;
+  return { shape, uniforms };
+}

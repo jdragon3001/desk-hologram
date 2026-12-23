@@ -32,13 +32,13 @@ async function boot() {
   ctx.ui = await safe('ui', () => createUI(ctx), { update() {} });          // first: it paints the opening screen
   ctx.render = await safe('render', () => createRender(ctx));
   const clip = q.get('clip'), fixed = q.has('t0');
-  const src = clip ? ctx.source.openClip(clip, { mirror: q.get('mirror') === '1', play: !fixed }) : ctx.source.openCamera(ctx.settings.camera);
-  const room = safe('room', async () => (await import('../room/index.js')).createRoom(ctx), null);
+  const src = q.get('job') ? null : clip ? ctx.source.openClip(clip, { mirror: q.get('mirror') === '1', play: !fixed }) : ctx.source.openCamera(ctx.settings.camera);
+  const room = q.get('job') ? Promise.resolve(null) : safe('room', async () => (await import('../room/index.js')).createRoom(ctx), null);
   const hands = safe('hands', async () => { const s = q.get('hands'); return s ? (await import('../hands/synthetic.js')).createSyntheticHands(ctx, s) : (await import('../hands/index.js')).createHands(ctx); }, nothing);
   const touch = safe('touch', async () => (await import('../touch/index.js')).createTouch(ctx), nothing);
-  await src;
-  if (fixed) { await room.then(r => ctx.room = r); await hands.then(h => ctx.hands = h); await touch.then(h => ctx.touch = h); }
-  else { room.then(r => ctx.room = r); hands.then(h => ctx.hands = h); touch.then(h => ctx.touch = h); }
+  await src; if (q.get('job')) await safe('video', async () => (await import('../video/index.js')).openJob(ctx, q.get('job')));
+  if (fixed) { await room.then(r => ctx.room = r ?? ctx.room); await hands.then(h => ctx.hands = h); await touch.then(h => ctx.touch = h); }
+  else { room.then(r => ctx.room = r ?? ctx.room); hands.then(h => ctx.hands = h); touch.then(h => ctx.touch = h); }
   await safe('hologram', () => ctx.host.start(q.get('holo') || ctx.settings.holo || 'thread'));
   Promise.all([room, hands, touch]).then(() => { ctx.ready = true; ctx.bus.emit('ready'); });
   if (!fixed) requestAnimationFrame(loop);
@@ -53,25 +53,24 @@ function advance(dt) {
 }
 function finish() {
   const shown = ctx.source.shown(ctx.hands?.resultId);
-  if (shown) { ctx.frame.id = shown.id; ctx.frame.time = shown.time; ctx.frame.tex = shown.rt.texture; }
+  if (shown) { ctx.frame.id = shown.id; ctx.frame.time = shown.time; ctx.frame.mediaTime = shown.mediaTime; ctx.frame.tex = shown.rt.texture; }
+  try { ctx.room?.compose?.(ctx); } catch (e) { fail('room', e); } // occlusion depth for the frame actually shown
   for (const k of ['touch', 'host', 'ui']) try { ctx[k]?.update?.(ctx); } catch (e) { fail(k, e); }
   try { ctx.render?.frame(ctx); } catch (e) { fail('render', e); }
 }
 const seen = new Set(); const fail = (k, e) => { const m = k + ': ' + (e.stack || e); if (!seen.has(m)) { seen.add(m); ctx.errors.push(m); console.error(k, e); } };
 function loop(now) {
   requestAnimationFrame(loop); const a = performance.now(), dt = last ? (now - last) / 1000 : 1 / 60; last = now;
-  if (document.hidden) return;
+  if (document.hidden || ctx.paused) return;
   advance(dt); for (const k of ['room', 'hands']) try { ctx[k]?.update?.(ctx); } catch (e) { fail(k, e); }
   finish(); live = performance.now() - a; acc += dt; cnt++; ctx.perf.ms = ctx.perf.ms * .95 + live * .05;
   if (acc > .5) { ctx.perf.fps = cnt / acc; acc = cnt = 0; }
 }
 // exact stepping for tests and film: every worker is waited for (room.settle / hands.settle are optional promises)
-ctx.step = async (n = 1, dt = 1 / 30) => {
-  for (let i = 0; i < n; i++) {
-    if (ctx.source.kind === 'clip') await ctx.source.seek(ctx.t + dt);
-    advance(dt); for (const k of ['room', 'hands']) { try { ctx[k]?.update?.(ctx); await ctx[k]?.settle?.(); } catch (e) { fail(k, e); } }
-    finish();
-  }
-  return ctx.t;
+ctx.stepAt = async (clipT, dt = 1 / 30) => {
+  if (ctx.source.kind === 'clip') await ctx.source.seek(clipT);
+  advance(dt); for (const k of ['room', 'hands']) { try { ctx[k]?.update?.(ctx); await ctx[k]?.settle?.(); } catch (e) { fail(k, e); } }
+  finish();
 };
+ctx.step = async (n = 1, dt = 1 / 30) => { for (let i = 0; i < n; i++) await ctx.stepAt(ctx.t + dt, dt); return ctx.t; };
 boot().catch(e => { console.error(e); ctx.errors.push(String(e.stack || e)); });

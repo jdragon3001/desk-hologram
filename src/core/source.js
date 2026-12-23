@@ -12,8 +12,8 @@ export async function createSource(ctx) {
   const mat = new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: FS, uniforms: { t: { value: vt }, mir: { value: 1 } }, depthTest: false, depthWrite: false });
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat); quad.frustumCulled = false;
   const qs = new THREE.Scene(); qs.add(quad); const qc = new THREE.Camera();
-  let g = src.small.getContext('2d'), n = 0, dirty = false, tag = 0, stream = null;
-  const arm = () => { const my = ++tag; const f = () => { if (my !== tag) return; dirty = true; video.requestVideoFrameCallback(f); }; video.requestVideoFrameCallback(f); };
+  let g = src.small.getContext('2d'), n = 0, dirty = false, tag = 0, mt = 0, stream = null;
+  const arm = () => { const my = ++tag; const f = (_, m) => { if (my !== tag) return; dirty = true; mt = m.mediaTime; video.requestVideoFrameCallback(f); }; video.requestVideoFrameCallback(f); };
   function size() {
     const vw = video.videoWidth || 1280, vh = video.videoHeight || 720, k = Math.min(1, 1280 / Math.max(vw, vh));
     src.w = Math.round(vw * k / 2) * 2; src.h = Math.round(vh * k / 2) * 2;
@@ -35,17 +35,17 @@ export async function createSource(ctx) {
     } catch (e) { src.kind = 'none'; src.error = e.name || String(e); bus.emit('source-error', src); }
   };
   src.openClip = async (url, { mirror = false, play = true } = {}) => {
-    drop(); src.error = null; video.srcObject = null; video.src = url;
+    drop(); src.error = null; src.exact = undefined; video.srcObject = null; video.src = url;
     try { await ready(); if (play) await video.play().catch(() => {}); src.kind = 'clip'; src.mirror = mirror; size(); arm(); dirty = true; bus.emit('source', src); }
     catch (e) { src.kind = 'none'; src.error = e.message; bus.emit('source-error', src); }
   };
-  src.seek = t => new Promise(ok => { const d = video.duration || 1; const x = Math.min(((t % d) + d) % d, d - 0.001); if (Math.abs(video.currentTime - x) < 1e-4) { dirty = true; return ok(); }
+  src.seek = t => new Promise(ok => { const d = video.duration || 1; const x = Math.min(((t % d) + d) % d, d - 0.001); src.exact = x; if (Math.abs(video.currentTime - x) < 1e-4) { dirty = true; return ok(); }
     video.addEventListener('seeked', () => { dirty = true; ok(); }, { once: true }); video.currentTime = x; });
   // returns true when a new camera frame was taken in
   src.tick = (now) => {
     if (!dirty || video.readyState < 2 || !src.ring.length) return false;
     if (video.videoWidth && Math.abs(video.videoWidth / video.videoHeight - src.w / src.h) > .02) size();
-    dirty = false; const slot = src.ring[n % N]; slot.id = n; slot.time = now; n++;
+    dirty = false; const slot = src.ring[n % N]; slot.id = n; slot.time = now; slot.mediaTime = src.exact ?? mt; n++;
     vt.needsUpdate = true; mat.uniforms.mir.value = src.mirror ? 1 : 0;
     const prev = renderer.getRenderTarget(); renderer.setRenderTarget(slot.rt); renderer.render(qs, qc); renderer.setRenderTarget(prev);
     g.setTransform(src.mirror ? -1 : 1, 0, 0, 1, src.mirror ? src.small.width : 0, 0); g.drawImage(video, 0, 0, src.small.width, src.small.height);

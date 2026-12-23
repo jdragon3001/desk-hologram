@@ -4,7 +4,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '../..'))
 OUT = os.path.join(ROOT, 'media/truth/_assets/poly')
 UA = {'User-Agent': 'blender-truth-fetch'}
 MODELS = '''ArmChair_01 SchoolChair_01 Shelf_01 Sofa_01 sofa_02 WoodenChair_01 alarm_clock_01 binder_notebook book_encyclopedia_set_01 boombox
-brass_vase_01 calathea_orbifolia_01 ceramic_vase_01 ceramic_vase_02 ceramic_vase_03 classic_laptop clipboard decorative_book_set_01 desk_lamp_arm_01
+brass_vase_01 calathea_orbifolia_01 ceramic_vase_01 ceramic_vase_02 ceramic_vase_03 classic_laptop clipboard desk_lamp_arm_01
 dining_chair_02 drawer_cabinet fancy_picture_frame_01 fancy_picture_frame_02 food_apple_01 food_lime_01 gamepad hanging_picture_frame_01
 hanging_picture_frame_02 jug_01 lightbulb_01 magnifying_glass_01 mantel_clock_01 measuring_tape_01 mid_century_lounge_chair modern_arm_chair_01
 modern_ceiling_lamp_01 modern_wooden_cabinet office_notepads pachira_aquatica_01 plastic_thermos potted_plant_01 potted_plant_02 potted_plant_04
