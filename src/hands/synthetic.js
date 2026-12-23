@@ -10,8 +10,9 @@ export const rng = seed => () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.im
 const mj = u => { u = Math.min(1, Math.max(0, u)); return u * u * u * (10 - 15 * u + 6 * u * u); };   // minimum-jerk reach
 const mix = (a, b, k) => a + (b - a) * k;
 
-// Measured on rendered and real hands by tools/hands (see research/touch-feel.md). Metres at 0.5 m unless noted.
-export const NOISE = { fps: 30, latency: .034, side: .0012, sideSlow: .003, depth: .009, depthSlow: .012, rel: .004, relSlow: .004, tau: .35, drop: .015, size: .03 };
+// Metres at 0.5 m. side, depth, rel (shake from frame to frame): measured on real film by tools/hands/jitter.mjs, rounded up.
+// The Slow ones (wander over a third of a second), drop and size: assumed until tools/hands/noise.mjs has a rendered recording.
+export const NOISE = { fps: 30, latency: .034, side: .0009, sideSlow: .003, depth: .004, depthSlow: .012, rel: .0014, relSlow: .004, tau: .35, drop: .015, size: .03 };
 
 const REST = { curl: [.35, .32, .36, .4, .45], spread: .35, pinch: 0 };
 const POINT = { curl: [.75, .06, .8, .85, .85], spread: .2, pinch: 0 };

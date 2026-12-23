@@ -37,6 +37,11 @@ class Frame:
     def cam(s, M):
         """Blender camera matrix -> pos, quaternion xyzw (three.js camera: looks along its own -Z, y up)."""
         M = np.array(M); R = s.R @ M[:3, :3]; q = Matrix(R.tolist()).to_quaternion(); return s.p(M[:3, 3]).round(6).tolist(), [round(x, 7) for x in (q.x, q.y, q.z, q.w)]
+import time
+T0 = time.time()
+def clock():
+    """Stop cleanly (code 9: go on later) when the queue slot is nearly over."""
+    if time.time() - T0 > float(os.environ.get('TRUTH_SECONDS', 1e9)) - 25: os._exit(9)
 def rnd(a, n=5): return np.round(np.asarray(a, float), n).tolist()
 def intrinsics(cam, w, h): f = h / 2 / math.tan(cam.data.angle_y / 2); return dict(w=w, h=h, fx=round(f, 4), fy=round(f, 4), cx=w / 2, cy=h / 2, fovY=round(math.degrees(cam.data.angle_y), 4))
 def room_truth(info, F):

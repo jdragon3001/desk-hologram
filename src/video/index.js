@@ -35,7 +35,8 @@ export function createVideoRoom(ctx, base, S) {
   const pass = new Pass(`uniform sampler2D D, C, HT; uniform vec2 px;
     void main(){ vec3 c0=sqrt(texture(C,vUv).rgb); float s=0., W=0.; vec2 g=vUv/px-.5, b=floor(g);
       for(int y=-1;y<=2;y++) for(int x=-1;x<=2;x++){ vec2 q=(b+vec2(x,y)+.5)*px; float d=texture(D,q).r; vec3 e=sqrt(texture(C,q).rgb)-c0; vec2 r=(q-vUv)/px; float k=exp(-dot(r,r)*.6-dot(e,e)*220.)+1e-6; s+=k/d; W+=k; }
-      vec4 hd=texture(HT,vUv); float z=W/s; o=vec4(z,0.,0.,1.); }`, { D: room.depthTex, C: null, HT: null, px: new THREE.Vector2(1 / w, 1 / h) });
+      vec4 hd=texture(HT,vUv); float z=W/s, m=hd.r>0.?smoothstep(.4,.56,hd.g)*(1.-smoothstep(.15,.3,abs(hd.r-z))):0.;   // a tracked hand counts only where the solved depth agrees
+      o=vec4(m>.5?hd.r:z,m,0.,1.); }`, { D: room.depthTex, C: null, HT: null, px: new THREE.Vector2(1 / w, 1 / h) });
   room.update = () => { pose(index(ctx.source.latest?.mediaTime)); if (!room.desk && !room.placed) { room.placed = true; ctx.camera.getWorldDirection(room.spot.pos).multiplyScalar(.8).add(ctx.camera.position); } };
   room.compose = () => { const i = index(ctx.frame.mediaTime); pose(i); putDepth(i); hand.render(ctx.renderer, ctx.camera, ctx.hands?.list); pass.u.C.value = ctx.frame.tex; pass.u.HT.value = hand.rt.texture; pass.render(ctx.renderer, room.depthRT); };
   room.settle = () => load(Math.floor(index(ctx.source.latest?.mediaTime) / K));

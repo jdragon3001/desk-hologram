@@ -57,7 +57,7 @@ def load_fit(path):
         if p[0] in ('x_scale', 'y_scale', 'z_scale'): sc[p[0][0]] = (int(p[1]), int(p[2]), float(p[3])); continue
         if p[0] == 'verts': mode = 'v'; continue
         if p[0] == 'delete_verts': mode = 'd'; continue
-        if not (p[0][0].isdigit() or p[0][0] == '-'): mode = None; continue
+        if not (p[0][0].isdigit() or p[0][0] == '-'): continue
         if mode == 'v':
             if len(p) == 1: idx.append([int(p[0])] * 3); w.append([1, 0, 0]); off.append([0, 0, 0])
             else: idx.append([int(x) for x in p[:3]]); w.append([float(x) for x in p[3:6]]); off.append([float(x) for x in p[6:9]])
@@ -94,7 +94,7 @@ def skin_mat(name, path, tint=(1, 1, 1), index=9):
     g = N.new('ShaderNodeRGBToBW'); L.new(c, g.inputs[0]); u2 = N.new('ShaderNodeBump'); u2.inputs['Strength'].default_value = 1; u2.inputs['Distance'].default_value = .0025; L.new(g.outputs[0], u2.inputs['Height']); L.new(u2.outputs[0], u.inputs['Normal'])
     L.new(u.outputs[0], b.inputs['Normal']); return m
 def cloth_mat(name, folder, stem, index=10, hsv=(.5, 1, 1), hair=False):
-    m, N, L, b = nodes(name); m.pass_index = index; f = f'{folder}/{stem}_'; t = image(N, f + 'diffuse.png')
+    m, N, L, b = nodes(name); m.pass_index = index; f = f'{folder}/{stem}_'; t = image(N, next(folder + '/' + l.split(None, 1)[1].strip() for l in open(f'{folder}/{stem}.mhmat', encoding='utf8') if l.startswith('diffuseTexture')))
     h = N.new('ShaderNodeHueSaturation'); [setattr(h.inputs[i], 'default_value', v) for i, v in zip((0, 1, 2), hsv)]; L.new(t.outputs[0], h.inputs['Color']); L.new(h.outputs[0], b.inputs['Base Color'])
     b.inputs['Roughness'].default_value = .45 if hair else .85; b.inputs['Sheen Weight'].default_value = 0 if hair else .25; b.inputs['Specular IOR Level'].default_value = .35
     if hair: L.new(t.outputs[1], b.inputs['Alpha'])
@@ -256,18 +256,23 @@ class Human:
             sg = 1 if q == 'L' else -1; H = hands.get(q)
             if H is None:                                                    # hanging or resting on the thigh
                 H = dict(anchor='wrist', at=s.O + s.Y @ np.array([sg * .17, -.40, pos['upperleg01.' + q][2] + .12] if 0 else [sg * .20, -.30, r['pelvis.' + q]['head'][2] + .10]), f=s.Y @ np.array([-sg * .25, -1, -.15]), n=np.array([0, 0, -1.]), sh=shape('rest'), idle=True)
-            h = s.hand[q]; sh = H['sh']; J, pads = s.hand_joints(q, sh); Fw = basis(H['f'], H['n']); Fr = basis(h['f'], h['n']); Rw = Fw @ Fr.T; Rl = s.Y.T @ Rw     # world and body-local hand rotation
-            offs = dict(wrist=np.zeros(3), tip=pads[1] if H.get('pad', 0) else J[8] + nrm(J[8] - J[7]) * .006, palm=(J[0] + J[5] + J[17]) / 3 + h['n'] * .014 + h['f'] * .008, pinch=(pads[0] + pads[1]) / 2, middle=J[12])
-            off = offs[H['anchor']] * (1 - H.get('mix', 0)) + offs[H.get('anchor2', H['anchor'])] * H.get('mix', 0)
-            wrist = s.Y.T @ (np.asarray(H['at']) - s.O) - Rl @ off
-            # two-bone arm
-            ua, la, wr = f'upperarm01.{q}', f'lowerarm01.{q}', f'wrist.{q}'; S = pos[f'shoulder01.{q}'] + D[f'shoulder01.{q}'] @ (r[ua]['head'] - r[f'shoulder01.{q}']['head'])
-            a = np.linalg.norm(r[la]['head'] - r[ua]['head']); b = np.linalg.norm(r[wr]['head'] - r[la]['head']); v = wrist - S; L = np.linalg.norm(v)
-            stretch = L / (a + b); s.reach = max(getattr(s, 'reach', 0), stretch if not H.get('idle') else 0)
-            if stretch > .985: S2 = S + nrm(v) * (L - .985 * (a + b)); shift = S2 - S; S = S2; v = wrist - S; L = np.linalg.norm(v)
-            else: shift = np.zeros(3)
-            u = nrm(v); pole = nrm(H.get('pole', np.array([sg * .55, .35, -.8]))); pole = nrm(pole - u * (pole @ u)); ca = (a * a + L * L - b * b) / (2 * a * L); E = S + u * a * ca + pole * a * math.sqrt(max(0, 1 - ca * ca))
-            du, dl = nrm(E - S), nrm(wrist - E); u0, l0 = nrm(r[la]['head'] - r[ua]['head']), nrm(r[wr]['head'] - r[la]['head'])
+            H = dict(H)
+            for it in range(6):      # a wrist bends about 60 degrees: past that the whole hand turns towards the forearm
+                h = s.hand[q]; sh = H['sh']; J, pads = s.hand_joints(q, sh); Fw = basis(H['f'], H['n']); Fr = basis(h['f'], h['n']); Rw = Fw @ Fr.T; Rl = s.Y.T @ Rw     # world and body-local hand rotation
+                offs = dict(wrist=np.zeros(3), tip=pads[1] if H.get('pad', 0) else J[8] + nrm(J[8] - J[7]) * .006, palm=(J[0] + J[5] + J[17]) / 3 + h['n'] * .014 + h['f'] * .008, pinch=(pads[0] + pads[1]) / 2, middle=J[12])
+                off = offs[H['anchor']] * (1 - H.get('mix', 0)) + offs[H.get('anchor2', H['anchor'])] * H.get('mix', 0)
+                wrist = s.Y.T @ (np.asarray(H['at']) - s.O) - Rl @ off
+                # two-bone arm
+                ua, la, wr = f'upperarm01.{q}', f'lowerarm01.{q}', f'wrist.{q}'; S = pos[f'shoulder01.{q}'] + D[f'shoulder01.{q}'] @ (r[ua]['head'] - r[f'shoulder01.{q}']['head'])
+                a = np.linalg.norm(r[la]['head'] - r[ua]['head']); b = np.linalg.norm(r[wr]['head'] - r[la]['head']); v = wrist - S; L = np.linalg.norm(v)
+                stretch = L / (a + b); s.reach = max(getattr(s, 'reach', 0), stretch if not H.get('idle') else 0)
+                if stretch > .985: S2 = S + nrm(v) * (L - .985 * (a + b)); shift = S2 - S; S = S2; v = wrist - S; L = np.linalg.norm(v)
+                else: shift = np.zeros(3)
+                u = nrm(v); pole = nrm(H.get('pole', np.array([sg * .55, .35, -.8]))); pole = nrm(pole - u * (pole @ u)); ca = (a * a + L * L - b * b) / (2 * a * L); E = S + u * a * ca + pole * a * math.sqrt(max(0, 1 - ca * ca))
+                du, dl = nrm(E - S), nrm(wrist - E); u0, l0 = nrm(r[la]['head'] - r[ua]['head']), nrm(r[wr]['head'] - r[la]['head'])
+                fw = nrm(H['f']); arm_ = s.Y @ dl; ang = math.acos(np.clip(fw @ arm_, -1, 1)); over = ang - math.radians(H.get('maxbend', 58))
+                if over < .01: break
+                ax = np.cross(fw, arm_); Q = rot(ax, over); H['f'] = Q @ fw; H['n'] = Q @ nrm(H['n'])
             hin0 = np.cross(u0, l0); hin = np.cross(du, dl)
             if np.linalg.norm(hin) < 1e-3: hin = np.cross(du, pole)
             D[ua] = D[f'upperarm02.{q}'] = basis(du, hin) @ basis(u0, hin0).T; base_l = basis(dl, hin) @ basis(l0, hin0).T

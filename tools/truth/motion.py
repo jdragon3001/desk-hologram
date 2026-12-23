@@ -7,7 +7,7 @@ mj = lambda u: (lambda u: u ** 3 * (10 - 15 * u + 6 * u * u))(min(1, max(0, u)))
 TIPR = .0085      # flesh radius of the index tip
 def K(t, anchor, at, f, n, shape, linear=False): return dict(t=t, anchor=anchor, at=V(*at), f=nrm(V(*f)), n=nrm(V(*n)), shape=shape, linear=linear)
 def poke(r, s, t0, side=(.35, .3, -.9), deep=.03, dwell=.15, away=.13, shape='point'):
-    a = nrm(V(side[0] * s, *side[1:])); f = -a + V(0, .12, 0); n = V(-.15 * s, -1, .15); P = lambda t, d: K(t, 'tip', a * (r + TIPR + d), f, n, shape)
+    a = nrm(V(side[0] * s, *side[1:])); f = -a + V(0, .12, .35); n = V(-.15 * s, -1, .15); P = lambda t, d: K(t, 'tip', a * (r + TIPR + d), f, n, shape)
     return [P(t0, away), P(t0 + .45, .06), P(t0 + .7, .035), P(t0 + .9, -deep), P(t0 + .9 + dwell, -deep), P(t0 + 1.3 + dwell, .07), P(t0 + 1.7 + dwell, away)]
 def sweep(r, s, t0, z, y=0., T=1.1, x=.2, shape='relaxed', f=(-.2, .25, .95), n=(-.1, -1, .2), back=False, anchor='middle'):
     q = -1 if back else 1; f = (f[0] * s, f[1], f[2]); n = (n[0] * s, n[1], n[2])

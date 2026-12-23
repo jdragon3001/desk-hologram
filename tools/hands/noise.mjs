@@ -1,5 +1,5 @@
 // How wrong is the tracker? Compares recorded answers (tools/hands/render.mjs) with the true joints, raw and after the filter.
-// node tools/hands/noise.mjs out/truth/hands.json [--size true]   true: placement knows the hand size
+// node tools/hands/noise.mjs out/raw/hands/hands.json [--size true]   true: placement knows the hand size
 import fs from 'node:fs'; import * as THREE from 'three';
 import { solveHand } from '../../src/hands/solve.js'; import { createTracks } from '../../src/hands/track.js';
 const file = JSON.parse(fs.readFileSync(process.argv[2])), known = process.argv.includes('--size'), ty = Math.tan(file.fov * Math.PI / 360), tx = ty * 16 / 9, cam = new THREE.PerspectiveCamera(60, 16 / 9); cam.rotation.x = file.pitch; cam.updateMatrixWorld(true); const inv = cam.matrixWorld.clone().invert(), v = new THREE.Vector3();

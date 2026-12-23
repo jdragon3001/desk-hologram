@@ -1,5 +1,5 @@
 // Many looks from one browser. node tools/light/look.mjs jobs.json out/raw/light/x   jobs: [{ url, frames:60, name, shots:[{ name, look:{..}, js:'code', view:'texture path' }] }]
-// Run it through the queue: lockf -k /tmp/desk-hologram-browser.lock ../../plans/tools/heavy --kind gpu --mem 2 -- node tools/light/look.mjs ...
+// Run it through the queue: tools/q node tools/light/look.mjs ...
 import { chromium } from 'playwright-core'; import { spawn } from 'node:child_process'; import fs from 'node:fs';
 const jobs = JSON.parse(fs.readFileSync(process.argv[2], 'utf8')), out = process.argv[3], port = 5146; fs.mkdirSync(out, { recursive: true });
 const srv = spawn(process.execPath, ['server.mjs', String(port)], { stdio: 'ignore' }); let b;

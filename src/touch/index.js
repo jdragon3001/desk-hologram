@@ -7,11 +7,11 @@ export const FEEL = {
   on: .003, off: .012, lead: .018,         // contact: starts at 3 mm (looking 18 ms ahead), ends 12 mm out
   viewSlack: .010,                         // distance along the line of sight is the least sure: forgive this much
   pokeIn: .13, pokeAgain: .22,             // m/s of its own towards the middle; quiet time per hand and body
-  pinchOn: .74, pinchOff: .42, pinchReach: .022,
+  pinchOn: .74, pinchOff: .46, pinchReach: .022,
   gripOn: .62, gripOff: .34, gripReach: .012,
-  dwell: .055, letGo: .05,                 // about two camera frames each
+  dwell: .055, letGo: .1,                  // two and three camera frames; a hand moving fast lets go at once
   cupUp: .55, cupOff: .2, cupDwell: .2, cupDrop: .5,
-  throwAt: .6, throwBack: .16,             // m/s; how far back to look for the real speed of the hand
+  throwAt: .6, depthDoubt: .18, throwBack: .16,             // m/s; how far back to look for the real speed of the hand
   callOpen: .5, callStill: .2, callAway: .3, callHome: .8,   // seconds of open palm: when it is away / when it is at home
   waveSpeed: .62, spinSpeed: .3, clapSpeed: .7,
   lost: .3,                                // keep holding this long after the hand vanishes
@@ -24,7 +24,7 @@ function frameOf(h, out) { // the palm as a rotation
   a.copy(h.palm.normal); b.copy(h.palm.fingers).addScaledVector(a, -a.dot(h.palm.fingers)).normalize(); c.crossVectors(b, a);
   return out.setFromRotationMatrix(m.makeBasis(c, b, a));
 }
-const pointing = h => h.curl[1] < .3 && h.curl[3] > .42 && h.curl[3] - h.curl[1] > .28;
+const pointing = (c, was) => was ? c[1] < .4 && c[3] - c[1] > .2 : c[1] < .3 && c[2] + c[3] > 1.1 && c[3] - c[1] > .33;
 
 export function createTouch(ctx) {
   const hands = new Map(), bodies = new Map(), F = FEEL;
@@ -36,7 +36,8 @@ export function createTouch(ctx) {
     s.h = h; s.seen = t; const P = h.palm, desk = ctx.room?.desk, y = desk && desk.found !== false ? desk.y : null;
     if (h.pinch.strength < .5) { s.pinchOpen.t = t; s.pinchOpen.p.copy(h.pinch.pos); }
     if (h.grip < .5) { s.gripOpen.t = t; s.gripOpen.p.copy(P.pos); }
-    s.point = pointing(h); s.swipe = h.curl[1] < .3 && (h.curl[3] > .42 || P.open > .4); s.speed = P.vel.length();
+    const kc = s.c ? 1 - Math.exp(-dt / .05) : 1; s.c ??= [0, 0, 0, 0, 0]; for (let i = 0; i < 5; i++) s.c[i] += (h.curl[i] - s.c[i]) * kc;   // one shaky frame does not change what the hand is doing
+    s.point = pointing(s.c, s.point); s.swipe = s.c[1] < .3 && (s.c[3] > .42 || P.open > .4); s.speed = P.vel.length();
     // working at the desk: palm down, fingertips on or just over it. Slow to believe, slower to forget.
     let low = 9; for (const i of TIP) low = Math.min(low, h.joints[i].y); const down = P.up < -.3 || (P.up < .25 && h.joints[9].y > low + .02);
     const atDesk = y != null ? down && low - y < .05 : down && P.up < -.6 && s.speed < .15;
@@ -85,22 +86,28 @@ export function createTouch(ctx) {
   // so its touch only counts as a poke when it taps and leaves.
   function poke(B, S, s, T, mine, into, speed, t, dt) {
     const h = s.h, f = T.finger, last = S.poked.get(s.id) ?? -9; if (f === 0 || f === 5) return;
-    if (T.justEnded && T.tap && into < -.08 && !T.told && !mine && t - T.began < .4 && T.deep > .008 && t - last > F.pokeAgain && s.intent > .7 && !s.want && !S.grips.some(g => g.s === s)) { S.poked.set(s.id, t); return tell(B, S, s, T, t); }
+    if (T.justEnded) T.left = t;
+    if (T.tap && !T.told && !T.on) { // a tap has to come clearly away again; a hand about to grasp only flickers at the surface
+      if (mine || s.want || t - T.left > .25 || T.left - T.began > .4 || T.deep < .008 || S.held) T.tap = false;
+      else if (-T.depth > .022 && t - last > F.pokeAgain && s.intent > .7 && !S.grips.length) { T.tap = false; S.poked.set(s.id, t); return tell(B, S, s, T, t); }
+    }
     if (!T.on || mine || T.told) return; T.deep = Math.max(T.deep, T.depth);
-    if (T.justBegan) { T.deep = 0; T.tap = false; const L = T.trail[0], e = c.copy(h.joints[TIP[f]]).sub(L.p), way = e.length(); a.copy(h.joints[TIP[f]]).sub(B.pos).normalize(); T.moved = -e.dot(a); // how it came in, over the last tenth of a second
-      b.copy(h.joints[TIP[f]]).sub(h.joints[TIP[f] - 3]).normalize(); T.radial = way > .004 ? T.moved / way : 0; T.along = way > .004 ? e.dot(b) / way : 0; }
-    const ok = T.fresh && T.intent > .5 && t - s.born > .08 && !S.two && t > S.quiet && !B.calling && T.moved > F.pokeIn * .1;
-    if (!ok || h.curl[f] > .6) { T.told = !(T.radial < .8 && T.fresh && T.intent > .5); if (T.told) return; }
+    const tip = h.joints[TIP[f]];
+    if (T.justBegan) { T.deep = 0; T.tap = false; T.moved = 0; T.way = 0; T.radial = 0; T.along = 0; T.ok = T.fresh && T.intent > .5 && t - s.born > .08 && !S.two && t > S.quiet && !B.calling; }
+    if (!T.ok || S.two || t < S.quiet || s.c[f] > .6) { T.told = true; return; }
+    // how it came in, over the last tenth of a second; the clearest look so far counts
+    const e = c.copy(tip).sub(T.trail[0].p), way = e.length(); if (way > T.way) { T.way = way; a.copy(tip).sub(B.pos).normalize(); T.moved = -e.dot(a); T.radial = T.moved / way; T.along = e.dot(b.copy(tip).sub(h.joints[TIP[f] - 3]).normalize()) / way; }
     if (h.palm.open > .45 && s.speed > F.waveSpeed * .7) return;                    // that is a wave
-    const own = h.vel[TIP[f]]; a.copy(h.joints[TIP[f]]).sub(B.pos).normalize(); c.copy(own).sub(B.vel); const side = c.addScaledVector(a, -c.dot(a)).length(); T.swept += side * dt;
-    const brush = s.swipe && T.radial < .85 && T.along < .6;
+    const own = h.vel[TIP[f]]; a.copy(tip).sub(B.pos).normalize(); c.copy(own).sub(B.vel); const side = c.addScaledVector(a, -c.dot(a)).length(); T.swept += side * dt;
+    const brush = s.swipe && T.way > .012 && T.radial < .85 && T.along < .6;
     if (brush && T.swept > Math.min(.03, B.radius * .4) && side > F.spinSpeed && t - S.lastSpin > .6) {
       b.copy(own).sub(B.vel); const w = V().crossVectors(d.copy(a).multiplyScalar(B.radius), b).divideScalar(B.radius * B.radius).multiplyScalar(.85).clampLength(0, 14);
       T.told = true; S.lastSpin = t; S.poked.set(s.id, t + .4); emit('spin', B, { touch: T, hand: h, angVel: w, vel: b.clone(), amount: w.length() }); return;
     }
-    if (brush && T.age < .16) return;
-    if (!ok || t - last < F.pokeAgain) { T.told = true; return; }
-    if (!s.point) { T.tap = true; return; }
+    if (t - last < F.pokeAgain) { T.told = true; return; }
+    if (!s.point || s.c[3] - s.c[1] < .45) { T.tap = true; T.told = T.age > .4; return; }
+    if ((brush || T.moved < F.pokeIn * .06) && T.age < .16) return;                 // not clear yet: look a little longer
+    if (T.moved < F.pokeIn * .06 && T.deep < .012) { T.told = T.age > .4; return; }
     S.poked.set(s.id, t); tell(B, S, s, T, t);
   }
   function tell(B, S, s, T, t) {
@@ -113,8 +120,10 @@ export function createTouch(ctx) {
   function wants(B, S, s, t) {
     if (s.holding && s.holding !== B) return null; const h = s.h, R = B.radius, P = h.palm; if (t - s.born < .07) return null;
     const near = (o, reach) => t - o.t < .28 || (t - o.t < 1.2 && o.p.distanceTo(B.pos) < R + reach + .04);           // it closed here, not on the way here
+    if (s.carry < .4) {                                  // a hand that was closed all along is carrying something else
     if (!s.point && h.pinch.strength > F.pinchOn && gap(B, h.pinch.pos, 0) < F.pinchReach && near(s.pinchOpen, F.pinchReach) && s.work < .6) return 'pinch';
-    if (!s.point && h.curl[1] > .3 && h.grip > F.gripOn && near(s.gripOpen, F.gripReach) && s.work < .6) { a.copy(P.pos).addScaledVector(P.normal, .035); if (gap(B, a, 0) < F.gripReach) return 'grab'; }
+    if (!s.point && h.curl[1] > .3 && h.grip > F.gripOn && near(s.gripOpen, F.gripReach) && s.work < .6) { a.copy(P.pos).addScaledVector(P.normal, .035); if (gap(B, a, 0) < -Math.min(.02, R * .2)) return 'grab'; }
+    }
     if (P.up > F.cupUp && h.grip < .8) { a.copy(B.pos).sub(P.pos); const across = Math.hypot(a.x, a.z); if (a.y > R * .45 && a.y < R + .06 && across < Math.max(.04, R * .75) && Math.abs(P.vel.y - B.vel.y) < .45) return 'cup'; }
     return null;
   }
@@ -129,9 +138,9 @@ export function createTouch(ctx) {
     S.grips.push(g); s.holding = B; if (S.grips.length === 1) { B.held = { hands: [s.h], mode, pos: B.pos.clone(), quat: mode === 'cup' ? null : B.quat.clone(), since: t }; emit('hold', B, { hand: s.h, amount: 1, mode }); } return g;
   }
   function speedOf(g, t, o) { // the fastest steady tenth of a second just before letting go: the hand is already slowing when fingers open
-    const L = g.trail; o.set(0, 0, 0); let best = 0;
+    const L = g.trail, back = Math.min(.32, F.throwBack + (g.loose ? t - g.loose : 0)); o.set(0, 0, 0); let best = 0;
     for (let i = L.length - 1; i > 0; i--) {
-      if (t - L[i].t > F.throwBack) break; let n = 0, mt = 0; b.set(0, 0, 0); for (let k = i; k >= 0 && L[i].t - L[k].t < .085; k--) { n++; mt += L[k].t; b.add(L[k].p); } if (n < 3) break; mt /= n; b.divideScalar(n);
+      if (t - L[i].t > back) break; let n = 0, mt = 0; b.set(0, 0, 0); for (let k = i; k >= 0 && L[i].t - L[k].t < .085; k--) { n++; mt += L[k].t; b.add(L[k].p); } if (n < 3) break; mt /= n; b.divideScalar(n);
       let tt = 0; a.set(0, 0, 0); for (let k = i; k > i - n; k--) { const w = L[k].t - mt; tt += w * w; a.addScaledVector(c.copy(L[k].p).sub(b), w); } a.divideScalar(tt || 1); const v = a.length(); if (v > best) { best = v; o.copy(a); }
     }
     return best;
@@ -139,8 +148,8 @@ export function createTouch(ctx) {
   function drop(B, S, g, t, lost) {
     S.grips.splice(S.grips.indexOf(g), 1); g.s.holding = null; g.s.carry = 0; g.s.pinchOpen.t = g.s.gripOpen.t = -9;
     if (S.grips.length) { const k = S.grips[0]; endStretch(B, S, k.s.h); point(k, k.last); k.off.copy(B.pos).sub(k.last).clampLength(0, B.radius); k.q.copy(B.quat); frameOf(k.s.h, k.hq); k.sm.copy(k.hq); B.held.mode = k.mode; B.held.hands = [k.s.h]; return; }
-    B.held = null; S.letGo = t; S.quiet = t + .3; S.poked.set(g.s.id, t); const v = V(), sp = speedOf(g, t, v);
-    if (sp > F.throwAt && g.mode !== 'cup' && t - g.at > .1) emit('throw', B, { hand: g.s.h, vel: v, dir: v.clone().normalize(), amount: sp, angVel: V() });
+    B.held = null; S.letGo = t; S.quiet = t + .45; S.poked.set(g.s.id, t + .4); const v = V(), sp = speedOf(g, t, v); a.copy(B.pos).sub(ctx.camera?.position ?? a.set(0, 0, 0)).normalize(); const vz = v.dot(a), sure = Math.hypot(Math.sqrt(Math.max(0, sp * sp - vz * vz)), Math.max(0, Math.abs(vz) - F.depthDoubt));   // speed along the line of sight is mostly noise until it is large
+    if (sure > F.throwAt && g.mode !== 'cup' && t - g.at > .1) emit('throw', B, { hand: g.s.h, vel: v, dir: v.clone().normalize(), amount: sp, angVel: V() });
     else if (g.mode === 'cup' && sp > 1 && v.y > .5) emit('throw', B, { hand: g.s.h, vel: v, dir: v.clone().normalize(), amount: sp, angVel: V() });
     else emit('release', B, { hand: g.s.h, vel: v, amount: sp, lost });
   }
@@ -169,12 +178,14 @@ export function createTouch(ctx) {
         else { g.gone += dt; if (g.gone > (g.lastV.length() > .9 ? .09 : F.lost)) drop(B, S, g, t, true); }
         continue;
       }
-      g.gone = 0; const P = h.palm; let bad;
-      if (g.mode === 'pinch') { g.open = Math.min(g.open, h.pinch.gap ?? 0); bad = h.pinch.strength < F.pinchOff && (h.pinch.gap ?? 1) > g.open + .014 && h.grip < .72; }
-      else if (g.mode === 'grab') bad = h.grip < F.gripOff;
+      g.gone = 0; const P = h.palm; let bad; g.rush = Math.max((g.rush ?? 0) * Math.exp(-dt / .12), s.speed);
+      const firm = g.mode === 'pinch' ? Math.max(h.pinch.strength, h.grip) : g.mode === 'grab' ? h.grip : 1; if (firm > .7) g.loose = 0; else if (firm < .62) g.loose ||= t;
+      if (g.mode === 'pinch') { { const o = h.pinch.gap ?? 0; g.open = o < g.open ? o : g.open + (o - g.open) * Math.min(1, dt / 2.5); } bad = h.pinch.strength < F.pinchOff && (h.pinch.gap ?? 1) > g.open + .011 && h.grip < .72 || (g.rush > .7 && h.pinch.strength < .58 && h.grip < .6);   // fingers opening in a fast move: a throw, do not wait
+        }
+      else if (g.mode === 'grab') bad = h.grip < F.gripOff || (g.rush > .7 && h.grip < .5);
       else { a.copy(B.pos).sub(P.pos); bad = P.up < F.cupOff || P.vel.y < -F.cupDrop || a.length() > B.radius + .1 || h.grip > .92; }
-      g.bad = bad ? g.bad + dt : 0; point(g, a); g.trail.push({ t, p: a.clone(), v: P.vel.clone() }); while (t - g.trail[0].t > .35) g.trail.shift();
-      g.last.copy(a); g.lastV.copy(P.vel); if (g.bad >= F.letGo) drop(B, S, g, t); 
+      g.bad = bad ? g.bad + dt : 0; point(g, a); g.trail.push({ t, p: a.clone().add(P.pos).multiplyScalar(.5) }); while (t - g.trail[0].t > .5) g.trail.shift();
+      g.last.copy(a); g.lastV.copy(P.vel); if (g.bad >= (g.rush > .7 ? .03 : F.letGo)) drop(B, S, g, t); 
     }
     if (!S.grips.length) { if (!S.palms) { B.stretch.amount = 0; S.two = null; } return; }
     if (S.grips.length >= 2) { // both hands: move by the middle, turn by the line between them, stretch by its length

@@ -3,7 +3,7 @@
 // It queues itself: one browser of this project at a time, and only when the shared Mac has GPU room (plans/tools/heavy).
 import { chromium } from 'playwright-core'; import { spawn, spawnSync } from 'node:child_process'; import fs from 'node:fs'; import { fileURLToPath } from 'node:url';
 const underHeavy = () => { for (let pid = process.ppid, i = 0; pid > 1 && i < 12; i++) { const r = spawnSync('ps', ['-o', 'ppid=,command=', '-p', String(pid)], { encoding: 'utf8' }).stdout.trim(), m = r.match(/^(\d+)\s+(.*)$/s); if (!m) return false; if (/tools\/heavy\b/.test(m[2]) && !/zsh -c|bash -c/.test(m[2])) return true; pid = +m[1]; } return false; };
-if (!process.env.SHOT_QUEUED && !underHeavy()) { const heavy = fileURLToPath(new URL('../../../plans/tools/heavy', import.meta.url)); const r = spawnSync('lockf', ['-k', '/tmp/desk-hologram-browser.lock', heavy, '--kind', 'gpu', '--mem', '2', '--max-min', '10', '--project', 'desk-hologram', '--', process.execPath, fileURLToPath(import.meta.url), ...process.argv.slice(2)], { stdio: 'inherit', env: { ...process.env, SHOT_QUEUED: '1' } }); process.exit(r.status ?? 1); }
+if (!process.env.SHOT_QUEUED && !underHeavy()) { const r = spawnSync(fileURLToPath(new URL('./q', import.meta.url)), [process.execPath, fileURLToPath(import.meta.url), ...process.argv.slice(2)], { stdio: 'inherit' }); process.exit(r.status ?? 1); }
 const a = {}; process.argv.slice(2).forEach((s, i, v) => { if (s.startsWith('--')) a[s.slice(2)] = v[i + 1]?.startsWith('--') || v[i + 1] == null ? true : v[i + 1]; });
 const port = +(a.port || 5145 + Math.floor(Math.random() * 5)), out = a.out || 'out/raw/shot'; fs.mkdirSync(out, { recursive: true });
 const srv = spawn(process.execPath, ['server.mjs', String(port)], { stdio: 'ignore' });

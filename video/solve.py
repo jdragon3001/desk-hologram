@@ -101,7 +101,7 @@ def cameras(gray, small, fi, ti, xy, net, W, H, learned):
     groups = {}
     for n in list(parent): groups.setdefault(find(n), []).append(n)
     base = ti.max() + 1; ex = []
-    for g, v in enumerate(v for v in groups.values() if len(v) > 1 and len({x[0] for x in v}) == len(v)): ex += [(a, base + g, *(feats[a][0][i] * fs + (fs - 1) / 2)) for a, i in v]
+    for g, v in enumerate(v for v in groups.values() if len(v) > 1 and len({x[0] for x in v}) == len(v)): ex += [(a, base + g, *((feats[a][0][i] + .5) * fs)) for a, i in v]
     if ex: ex = np.array(ex); ci = np.r_[ci, ex[:, 0].astype(int)]; tk_id = np.r_[tk_id, ex[:, 1].astype(int)]; uv = np.r_[uv, ex[:, 2:]]
     note('far links', links, 'sift points', len(set(ex[:, 1])) if len(ex) else 0)
     dep = np.zeros(len(ci))
@@ -222,6 +222,7 @@ def main():
         gray = [cv2.cvtColor(f, cv2.COLOR_BGR2GRAY) for f in col]; lum = float(np.mean([g.mean() for g in gray[::10]])); note('mean brightness', round(lum, 1))
         if lum < 6: raise Fail('This clip is almost black. Turn a lamp on and film again.')
         say('track', .05, 'Following points through the clip'); fi, ti, xy, alive, motion, cuts = tracks.track(gray, lambda p: say('track', .05 + .2 * p, 'Following points through the clip')); note(f'{ti.max() + 1} tracks, survival median {np.median(alive):.2f} min {alive.min():.2f}, motion {np.median(motion):.1f} px; cuts {cuts}')
+        xy += .5                                                     # pixel centres sit at .5 from here on
         if cuts: raise Fail(f'This clip has a cut at {cuts[0] / fps:.1f} seconds. Use one continuous shot.')
         bad = np.convolve((alive < .3).astype(int), np.ones(max(3, int(fps / 5)), int), 'valid')
         if bad.max(initial=0) >= max(3, int(fps / 5)): raise Fail(f'The picture is too blurred or moves too fast near {int(bad.argmax()) / fps:.1f} seconds to follow. Move the phone more slowly.')

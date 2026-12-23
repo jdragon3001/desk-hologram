@@ -107,7 +107,7 @@ void main(){
   vec3 k = vec3(.3333); float l0 = dot(C, k), hx = dot(texture(tClean, vUv + vec2(uPx.x, 0)).rgb - texture(tClean, vUv - vec2(uPx.x, 0)).rgb, k), hy = dot(texture(tClean, vUv + vec2(0, uPx.y)).rgb - texture(tClean, vUv - vec2(0, uPx.y)).rgb, k);
   float hp = (l0 - luma(texture(tLow, vUv).rgb)) / (l0 + luma(texture(tLow, vUv).rgb) + .01), rel = clamp(-dot(vec2(hx, hy), inf.xy) / (l0 + .02), -.5, .5) * 1.1;
   vec3 p = world(vUv, z); float patchK = 0.;
-  if (desk > .01 && uGridOn > .5) { vec2 t = (p.xz - uTop.xy) / uTop.z * vec2(.5, -.5) + .5; if (all(greaterThan(t, vec2(0.))) && all(lessThan(t, vec2(1.)))) { float d = texture(tTop, t).a; patchK = d * desk * uPatch; } }
+  if (desk > .01 && uGridOn > .5) { vec2 t = (p.xz - uTop.xy) / uTop.z * vec2(.5, -.5) + .5; if (all(greaterThan(t, vec2(0.))) && all(lessThan(t, vec2(1.)))) { float d = 1. - exp(-texture(tTop, t).a * 7.); patchK = d * desk * uPatch; } }
   float vis = e.a; vec3 add = alb * e.rgb * vis * (1. + rel) * (1. - patchK * .55) + s.rgb * (1. + hp * .8);
   // varnish: a mirror image, blurred more the further the thing is from the wood, broken up by the grain
   if (desk > .01 && uGridOn > .5) { vec4 q = uMirM * vec4(p.x, uDeskY, p.z, 1.); vec2 mu = q.xy / q.w + vec2(hp * .006, hp * .012); vec3 vd = normalize(uCamP - p); float c = sat(vd.y), F = .04 + .96 * pow(1. - c, 5.);
@@ -139,15 +139,15 @@ export const BLOOMUP = /* glsl */`uniform sampler2D tV, tB; uniform vec2 uPx; un
 
 // The camera: softness, bloom, roll-off, black level, grain, screen curve, dither
 export const FINAL = WARP + /* glsl */`
-uniform sampler2D tHolo, tRoom, tBloom, tLow2, tNoise; uniform vec2 uPx, uCam, uSeed, uNoise; uniform float uSoft, uBloom, uBlack, uGrain, uTintK; uniform sampler2D tAvg;
+uniform sampler2D tHolo, tRoom, tBloom, tLow2, tNoise, tDepth; uniform vec2 uPx, uCam, uSeed, uNoise; uniform float uSoft, uBloom, uBlack, uGrain, uTintK; uniform sampler2D tAvg;
 #define uRoomA texture(tAvg, vec2(.5))
 
 vec3 srgb(vec3 c){ return mix(c * 12.92, 1.055 * pow(max(c, 1e-6), vec3(1. / 2.4)) - .055, step(.0031308, c)); }
 vec3 cubic(sampler2D t, vec2 uv){ vec2 s = vec2(textureSize(t, 0)), p = uv * s, c = floor(p - .5) + .5, f = p - c, w0 = f * (-.5 + f * (1. - .5 * f)), w1 = 1. + f * f * (-2.5 + 1.5 * f), w2 = f * (.5 + f * (2. - 1.5 * f)), w3 = f * f * (-.5 + .5 * f), w12 = w1 + w2, a = (c - 1.) / s, b = (c + w2 / w12) / s, d = (c + 2.) / s;
   vec3 r = texture(t, vec2(b.x, a.y)).rgb * w12.x * w0.y + texture(t, vec2(a.x, b.y)).rgb * w0.x * w12.y + texture(t, b).rgb * w12.x * w12.y + texture(t, vec2(d.x, b.y)).rgb * w3.x * w12.y + texture(t, vec2(b.x, d.y)).rgb * w12.x * w3.y; return max(r / (w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y), 0.); }
 void main(){
-  float dk, dq; vec3 D = vec3(0.);
-  for (int i = 0; i < 5; i++) { vec2 e = i == 0 ? vec2(0.) : vec2(i % 2 == 0 ? 1. : -1., i < 3 ? 1. : -1.) * (i < 3 ? vec2(1., .42) : vec2(.42, 1.)); vec2 u = vUv + e * uSoft * uPx; D += (texture(tHolo, u).rgb - texture(tRoom, warp(u, dq)).rgb * (1. - dq)) * (i == 0 ? .28 : .18); }
+  float dk, dq, hm = texture(tDepth, vUv).g, soft = uSoft + 1.5 * (1. - abs(2. * hm - 1.)); vec3 D = vec3(0.);      // a finger's outline is never razor sharp in a webcam
+  for (int i = 0; i < 5; i++) { vec2 e = i == 0 ? vec2(0.) : vec2(i % 2 == 0 ? 1. : -1., i < 3 ? 1. : -1.) * (i < 3 ? vec2(1., .42) : vec2(.42, 1.)); vec2 u = vUv + e * soft * uPx; D += (texture(tHolo, u).rgb - texture(tRoom, warp(u, dq)).rgb * (1. - dq)) * (i == 0 ? .28 : .18); }
   vec2 wu = warp(vUv, dk); vec3 B = cubic(tRoom, wu) * (1. - dk), pos = max(D, 0.), neg = min(D, 0.);
   vec3 here = mix(uRoomA.rgb, texture(tLow2, vUv).rgb, .5), tint = here / max(luma(here), 1e-3); pos *= mix(vec3(1.), clamp(tint, .4, 2.2), uTintK);      // the room colours the hologram
   pos += texture(tBloom, vUv).rgb * uBloom;

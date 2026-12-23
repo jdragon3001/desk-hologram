@@ -1,0 +1,45 @@
+#!/usr/bin/env python3
+"""One shared turn for all short browser tests of this project.   tools/q node tools/room/view.mjs ...
+Puts the command in a list. One ticket in plans/tools/heavy then works through the whole list, one command at a time, so ten
+waiting tests cost one wait. Prints the command's output and returns its exit code. Not for frame-rate tests (heavy --kind bench)."""
+import fcntl, json, os, subprocess, sys, time, uuid
+ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__))); D = os.path.join(ROOT, "logs", "q"); os.makedirs(D, exist_ok=True)
+HEAVY = os.path.join(ROOT, "..", "..", "plans", "tools", "heavy"); ONE, ALL = 240, 480  # seconds: one command, one turn
+def alive(p):
+    try: os.kill(p, 0); return True
+    except OSError: return False
+def jobs(): return sorted(f for f in os.listdir(D) if f.endswith(".job"))
+def drain():
+    t0 = time.time(); idle = time.time()
+    while time.time() - t0 < ALL:
+        js = jobs()
+        if not js:
+            if time.time() - idle > 6: return
+            time.sleep(.5); continue
+        f = os.path.join(D, js[0]); j = json.load(open(f)); os.remove(f)
+        if alive(j["pid"]):
+            with open(f[:-4] + ".out", "wb") as o:
+                p = subprocess.Popen(j["cmd"], cwd=j["cwd"], stdin=subprocess.DEVNULL, stdout=o, stderr=o, env={**os.environ, "SHOT_QUEUED": "1"}, start_new_session=True)
+                try: rc = p.wait(j["sec"])
+                except subprocess.TimeoutExpired: os.killpg(p.pid, 15); time.sleep(1); rc = 124; o.write(b"\nstopped: took too long\n")
+            with open(f[:-4] + ".tmp", "w") as r: r.write(str(rc))
+            os.replace(f[:-4] + ".tmp", f[:-4] + ".rc")
+        idle = time.time()
+if sys.argv[1:2] == ["--drain"]: drain(); sys.exit()
+me = os.path.join(D, "%d-%s" % (time.time() * 1000, uuid.uuid4().hex[:5]))
+with open(me + ".tmp", "w") as f: json.dump({"cmd": sys.argv[1:], "cwd": os.getcwd(), "pid": os.getpid(), "sec": int(os.environ.get("Q_SEC", ONE))}, f)
+os.replace(me + ".tmp", me + ".job")
+lock = open(os.path.join(D, "lock"), "w")
+try:
+    while not os.path.exists(me + ".rc"):
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            try: subprocess.run([HEAVY, "--kind", "gpu", "--mem", "2", "--max-min", "26", "--project", "desk-hologram", "--", sys.executable, os.path.realpath(__file__), "--drain"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            finally: fcntl.flock(lock, fcntl.LOCK_UN)
+        except BlockingIOError: pass
+        time.sleep(.4)
+    sys.stdout.write(open(me + ".out", errors="replace").read()); sys.exit(int(open(me + ".rc").read()))
+finally:
+    for e in (".job", ".out", ".rc"):
+        try: os.remove(me + e)
+        except OSError: pass

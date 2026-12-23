@@ -2,7 +2,7 @@
 // Recording: a real hand mesh in photographed rooms, with true joints and the raw answers of the app's own tracker.
 import fs from 'node:fs'; import path from 'node:path'; import * as THREE from 'three';
 import { run, world } from './try.mjs'; import { playback } from './replay.mjs';
-const what = process.argv[2], root = path.resolve(import.meta.dirname, '../..'), src = process.argv[3] ?? path.join(root, 'out/truth/hands.json'), v = process.argv.includes('--v');
+const what = process.argv[2], root = path.resolve(import.meta.dirname, '../..'), src = process.argv[3] ?? path.join(root, 'out/raw/hands/hands.json'), v = process.argv.includes('--v');
 const LAT = +(process.env.LATENCY ?? .05);            // camera frame -> on screen, seconds. Measured in the app: see research/touch-feel.md
 const pct = (a, b) => (100 * a / b).toFixed(1) + '%', q = (a, p) => { a = a.slice().sort((x, y) => x - y); return a[Math.min(a.length - 1, a.length * p | 0)]; };
 const load = () => { if (!fs.existsSync(src)) { console.log(`no recording at ${src}: run node tools/hands/render.mjs ${path.relative(root, src)}`); process.exit(1); } return JSON.parse(fs.readFileSync(src)); };

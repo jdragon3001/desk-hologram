@@ -1,0 +1,6 @@
+// One scripted try, line by line. node tools/hands/trace.mjs <script> <try number> [every nth frame]
+import { world } from './try.mjs'; import { createSyntheticHands } from '../../src/hands/synthetic.js';
+const [s, i0, every = 2] = process.argv.slice(2), i = +i0, ctx = await world({ fps: 60, r: [.06, .085, .11][i % 3], seed: 1 + i }), B = ctx.body; for (let k = 0; k < 40; k++) ctx.host.update();
+const H = ctx.hands = createSyntheticHands(ctx, s, { noise: 1, seed: 1000 + i, side: i % 2 ? 'left' : 'right', loop: false }); let n = 0, ne = 0; const f = (x, d = 2) => x == null ? '-' : x.toFixed(d);
+while (!H.done && n < 1800) { ctx.tick(); n++; const ev = ctx.events.slice(ne); ne = ctx.events.length; const h = H.list[0], th = H.truthHands[H.opts.side], T = B.touches.find(x => x.finger === 1);
+  if (ev.length || n % every === 0) console.log(f(ctx.t - H.truth.t0), 'true', f((th.joints[8].distanceTo(B.pos) - B.radius - th.radii[8]) * 1000, 0), 'est', T ? f(-T.depth * 1000, 0) : '-', T?.on ? 'ON' : '--', T ? `told ${T.told ? 1 : 0} rad ${f(T.radial)} al ${f(T.along)} mv ${f(T.moved, 3)} int ${f(T.intent)}` : '', h ? `curl ${[...h.curl].map(x => x.toFixed(1))} pin ${f(h.pinch.strength)} gap ${f(h.pinch.gap, 3)} grip ${f(h.grip)} v ${f(h.palm.vel.length())}` : 'no hand', B.held?.mode ?? '', ev.map(e => `<<${e.type} ${f(e.amount)}>>`).join(' ')); }

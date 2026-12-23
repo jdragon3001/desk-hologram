@@ -4,7 +4,7 @@ import sys, os, json, glob, subprocess, numpy as np, cv2
 from scipy.spatial.transform import Rotation as Ro
 W, H, F0, FPS = 1920, 1080, 1450., 30
 def textures():
-    here = os.path.dirname(os.path.abspath(__file__)); fs = sorted(glob.glob(here + '/../../media/truth/_assets/poly/**/*diff*.jpg', recursive=True)); t = [cv2.resize(cv2.imread(f), (1024, 1024), interpolation=cv2.INTER_AREA) for f in fs[:5]]; rng = np.random.default_rng(4)
+    here = os.path.dirname(os.path.abspath(__file__)); fs = [f for n in ('wood_floor', 'fabric_pattern_05', 'brick_wall_001', 'plywood', 'concrete_wall_003') for f in glob.glob(here + f'/../../media/truth/_assets/poly/tex/{n}/diff.jpg')]; t = [cv2.resize(cv2.imread(f), (1024, 1024), interpolation=cv2.INTER_AREA) for f in fs[:5]]; rng = np.random.default_rng(4)
     while len(t) < 5:
         n = sum(cv2.resize(rng.random((2 ** k, 2 ** k, 3)).astype(np.float32), (1024, 1024), interpolation=cv2.INTER_CUBIC) / 1.5 ** (k - 2) for k in range(2, 10)); n = (n - n.min()) / np.ptp(n); t.append((n * np.array([90, 130, 190]) * (.6 + .1 * len(t)) + 20).clip(0, 255).astype(np.uint8))
     return t
@@ -16,7 +16,7 @@ def cast(R, t, tex, w=W, h=H, f=F0, img=True):
         a, b = (np.array(c) - s - C) * inv, (np.array(c) + s - C) * inv; lo, hi = np.minimum(a, b), np.maximum(a, b); n = lo.max(-1); hit = (n < hi.min(-1)) & (n > .01) & (n < best); best[hit] = n[hit]
         if not img: continue
         ax = lo.argmax(-1)[hit]; p = C + d[hit] * n[hit][:, None]; uv = np.where((ax == 0)[:, None], p[:, [2, 1]], np.where((ax == 1)[:, None], p[:, [0, 2]], p[:, [0, 1]])); q = (uv / m * 1024 % 1024).astype(np.float32); shade = np.array([.75, 1., .88])[ax]
-        out[hit] = (cv2.remap(tex[k], q[None, :, 0].reshape(1, -1) if len(q) < 32000 else q[:, :1].reshape(-1, 1), q[None, :, 1].reshape(1, -1) if len(q) < 32000 else q[:, 1:].reshape(-1, 1), cv2.INTER_LINEAR, borderMode=cv2.BORDER_WRAP).reshape(-1, 3) * shade[:, None]) if len(q) < 32000 else np.concatenate([cv2.remap(tex[k], q[i:i + 30000, 0][None], q[i:i + 30000, 1][None], cv2.INTER_LINEAR, borderMode=cv2.BORDER_WRAP)[0] for i in range(0, len(q), 30000)]) * shade[:, None]
+        if len(q): out[hit] = np.concatenate([cv2.remap(tex[k], q[i:i + 30000, 0][None], q[i:i + 30000, 1][None], cv2.INTER_LINEAR, borderMode=cv2.BORDER_WRAP)[0] for i in range(0, len(q), 30000)]) * shade[:, None]
     return best, out
 def path(kind, n):
     s = np.linspace(0, 1, n); rng = np.random.default_rng(2); wob = lambda a: sum(a / k * np.sin(2 * np.pi * (k * s * n / FPS * .5 + rng.random())) for k in (1, 2, 4))

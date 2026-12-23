@@ -1,0 +1,3 @@
+#!/bin/sh
+# sheet.sh out.png cols width a.png b.png@x,y,w,h ...
+d=$(cd "$(dirname "$0")/../.." && pwd); for p in $d/.venv-room/bin/python $d/video/.venv/bin/python; do $p -c 'import PIL' 2>/dev/null && exec $p $d/tools/light/sheet.py "$@"; done; exec uv run --with pillow python $d/tools/light/sheet.py "$@"

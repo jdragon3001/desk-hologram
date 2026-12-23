@@ -1,7 +1,7 @@
 // Ordinary desk work, filmed for real: the tracker's answers (saved by tools/hands/dump.mjs) must trigger nothing.
 // The clips do not say how far the desk is, so each is played with the ball in several places and with the desk known and unknown.
 import fs from 'node:fs'; import path from 'node:path'; import * as THREE from 'three'; import { world } from './try.mjs'; import { playback } from './replay.mjs';
-const root = path.resolve(import.meta.dirname, '../..'), dir = path.join(root, 'out/truth/clips');
+const root = path.resolve(import.meta.dirname, '../..'), dir = path.join(root, 'out/raw/hands/clips');
 export async function clips(say, v) {
   const list = fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => /^(typing|drinking|desk)/.test(f) && f.endsWith('.json')) : []; let secs = 0, bad = 0, seen = 0; const why = {};
   for (const f of list) { const d = JSON.parse(fs.readFileSync(path.join(dir, f))), len = d.frames.length / d.fps, places = [[0, -.05, -.5], [.12, -.1, -.6], [-.12, 0, -.45]]; secs += len; seen += d.frames.filter(x => x.hands.length).length / d.fps;

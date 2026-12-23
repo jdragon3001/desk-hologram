@@ -73,13 +73,17 @@ function send(r, early) {
 function prep(mw, mh) {            // the learned room at the fast model's size
   const n = mw * mh; F = { mw, mh, n, bd: new Float32Array(n), bc: new Float32Array(n * 3), z: new Float32Array(n), on: new Uint8Array(n), bad: new Uint8Array(n), cand: new Float32Array(n * 3), cz: new Float32Array(n), ct: new Float32Array(n), gain: [1, 1, 1], ab: null, t: 0, cur: new Float32Array(n * 3) }; refill();
 }
-function refill() { const { mw, mh } = F; F.bg = null; for (let y = 0, i = 0; y < mh; y++) for (let x = 0; x < mw; x++, i++) { const a = Math.floor(x * w / mw), b = Math.max(a + 1, Math.floor((x + 1) * w / mw)), c = Math.floor(y * h / mh), e = Math.max(c + 1, Math.floor((y + 1) * h / mh)); F.bd[i] = room.d[Math.min(h - 1, (y + .5) * h / mh | 0) * w + Math.min(w - 1, (x + .5) * w / mw | 0)]; let r = 0, g = 0, l = 0, k = 0; for (let v = c; v < e && v < h; v++) for (let u = a; u < b && u < w; u++) { const q = (v * w + u) * 3; r += room.root[q]; g += room.root[q + 1]; l += room.root[q + 2]; k++; } F.bc[i * 3] = r / k; F.bc[i * 3 + 1] = g / k; F.bc[i * 3 + 2] = l / k; F.bad[i] = room.restless[Math.min(h - 1, (y + .5) * h / mh | 0) * w + Math.min(w - 1, (x + .5) * w / mw | 0)]; } }
+function shrink(get, out) {         // area average from picture size to the model's size, the same way for the room and for every frame
+  const { mw, mh, n } = F, c = F.count ??= new Float32Array(n), X = F.xi ??= Int32Array.from({ length: w }, (_, x) => Math.min(mw - 1, x * mw / w | 0)); c.fill(0); out.fill(0);
+  for (let y = 0, i = 0; y < h; y++) { const r = Math.min(mh - 1, y * mh / h | 0) * mw; for (let x = 0; x < w; x++, i++) { const q = r + X[x]; c[q]++; get(i, q * 3); } } for (let q = 0; q < n; q++) { const k = 1 / (c[q] || 1); out[q * 3] *= k; out[q * 3 + 1] *= k; out[q * 3 + 2] *= k; }
+}
+function refill() { const { mw, mh, bc } = F, R = room.root; F.bg = null; shrink((i, q) => { i *= 3; bc[q] += R[i]; bc[q + 1] += R[i + 1]; bc[q + 2] += R[i + 2]; }, bc); for (let y = 0, i = 0; y < mh; y++) for (let x = 0; x < mw; x++, i++) { const k = Math.min(h - 1, (y + .5) * h / mh | 0) * w + Math.min(w - 1, (x + .5) * w / mw | 0); F.bd[i] = room.d[k]; F.bad[i] = room.restless[k]; } }
 
 async function live(px, m) {
   const [mw, mh] = sizeFor(fast, w, h); if (!F || F.mw !== mw || F.mh !== mh) prep(mw, mh);
   const { n, bd, bc, on, z, cur } = F, dt = clamp(m.t - F.t, 0, .5), T0 = performance.now(); F.t = m.t;
   // colour now, at the model's size, in sqrt-linear
-  for (let y = 0, i = 0; y < mh; y++) for (let x = 0; x < mw; x++, i++) { const a = (Math.min(h - 1, (y + .5) * h / mh | 0) * w + Math.min(w - 1, (x + .5) * w / mw | 0)) * 4, b = a + (x < mw - 1 ? 4 : 0); cur[i * 3] = (ROOT[px[a]] + ROOT[px[b]]) / 2; cur[i * 3 + 1] = (ROOT[px[a + 1]] + ROOT[px[b + 1]]) / 2; cur[i * 3 + 2] = (ROOT[px[a + 2]] + ROOT[px[b + 2]]) / 2; }
+  shrink((i, q) => { i *= 4; cur[q] += ROOT[px[i]]; cur[q + 1] += ROOT[px[i + 1]]; cur[q + 2] += ROOT[px[i + 2]]; }, cur);
   // exposure and white balance drift: ratio over pixels that look like the room
   for (let c = 0; c < 3; c++) { const r = []; for (let i = c; i < n * 3; i += 3 * 23) { const b = bc[i]; if (b > .12 && b < .9 && !on[(i / 3) | 0]) r.push(cur[i] / b); } if (r.length > 60) F.gain[c] += (clamp(med(r), .5, 2) - F.gain[c]) * .35; }
   const G = F.gain, ch = new Uint8Array(n); let changed = 0;
@@ -88,8 +92,8 @@ async function live(px, m) {
   if (changed < .0006 * n && !F.any) { F.quiet = true; return { quiet: true, gain: [...G], changed: changed / n }; }
   // ---- model, then glue it to the learned room
   const T1 = performance.now(), r = await run(fast, cv, w, h), T2 = performance.now(), v = r.d, D = r.kind === 'disparity' ? v : v.map(a => 1 / Math.max(a, 1e-3)), pts = [];
-  for (let i = 3; i < n; i += 11) if (!ch[i] && !on[i] && !F.bad[i] && bd[i] < 6) pts.push(i);
-  let ab = F.ab; if (pts.length > 120) { let wt = new Float32Array(pts.length).fill(1), a = 1, b = 0; for (let it = 0; it < 8; it++) { let S = 0, sx = 0, sy = 0, xx = 0, xy = 0; for (let k = 0; k < pts.length; k++) { const i = pts[k], X = D[i], Y = 1 / bd[i], q = wt[k] / (Y + .3); S += q; sx += q * X; sy += q * Y; xx += q * X * X; xy += q * X * Y; } const de = S * xx - sx * sx; if (Math.abs(de) < 1e-12) break; a = (S * xy - sx * sy) / de; b = (sy - a * sx) / S; const e = pts.map(i => Math.abs(a * D[i] + b - 1 / bd[i])), s = med(e) * 2 + 1e-4; for (let k = 0; k < e.length; k++) wt[k] = e[k] < s ? 1 : s / e[k]; } if (a > 0) ab = F.ab ? [F.ab[0] + (a - F.ab[0]) * .5, F.ab[1] + (b - F.ab[1]) * .5] : [a, b]; }
+  for (let i = 3; i < n; i += 29) if (!ch[i] && !on[i] && !F.bad[i] && bd[i] < 6) pts.push(i);
+  let ab = F.ab; if (pts.length > 120) { let wt = new Float32Array(pts.length).fill(1), a = 1, b = 0; for (let it = 0; it < 7; it++) { let S = 0, sx = 0, sy = 0, xx = 0, xy = 0; for (let k = 0; k < pts.length; k++) { const i = pts[k], X = D[i], Y = 1 / bd[i], q = wt[k] / (Y + .3); S += q; sx += q * X; sy += q * Y; xx += q * X * X; xy += q * X * Y; } const de = S * xx - sx * sx; if (Math.abs(de) < 1e-12) break; a = (S * xy - sx * sy) / de; b = (sy - a * sx) / S; const e = pts.map(i => Math.abs(a * D[i] + b - 1 / bd[i])), s = med(e) * 2 + 1e-4; for (let k = 0; k < e.length; k++) wt[k] = e[k] < s ? 1 : s / e[k]; } if (a > 0) ab = F.ab ? [F.ab[0] + (a - F.ab[0]) * .5, F.ab[1] + (b - F.ab[1]) * .5] : [a, b]; }
   if (!ab) return { gain: [...G], changed: changed / n }; F.ab = ab;
   // what the model gets wrong about this room, spread smoothly from the pixels where the truth is known
   const gw = 26, gh = Math.max(4, Math.round(gw * mh / mw)), sw = new Float32Array(gw * gh), sr = new Float32Array(gw * gh), raw = new Float32Array(n); for (let i = 0; i < n; i++) raw[i] = 1 / clamp(ab[0] * D[i] + ab[1], .1, 12);
