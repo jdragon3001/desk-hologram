@@ -118,8 +118,8 @@ SHAPES = {   # per finger index..pinky: spread, MCP, PIP, DIP degrees; thumb: in
 def shape(name): f, t = SHAPES[name]; return np.array([t] + f, float)       # 5x4, thumb first
 
 class Human:
-    def __init__(s, name, sex='male', skin='young_caucasian_male', clothes='male_casualsuit02', hair='short02', eyes='brown', hand=0., fingers=0., thick=0., scale=1., hsv=(.5, 1, 1), tint=(1, 1, 1), hairhsv=(.5, 1, 1), sub=1, clothsub=0, arms=False):
-        """arms: only the arms and sleeves, for a camera that stands where the chest or head would be."""
+    def __init__(s, name, sex='male', skin='young_caucasian_male', clothes='male_casualsuit02', hair='short02', eyes='brown', hand=0., fingers=0., thick=0., scale=1., hsv=(.5, 1, 1), tint=(1, 1, 1), hairhsv=(.5, 1, 1), sub=1, clothsub=0, arms=''):
+        """arms: 'R', 'L' or 'RL': only those arms and sleeves, for a camera that stands where the chest or head would be."""
         B = base(); V = B['V'].copy(); s.name = name
         for t, k in ((f'caucasian-{sex}-young', 1), (f'universal-{sex}-young-averagemuscle-averageweight', 1)): V += k * target(t)
         for side in 'lr':
@@ -146,7 +146,7 @@ class Human:
         s.arm.hide_render = True; s.D = {}; s.meshes = []
         hide = set()
         low = V[:, 1] < np.mean(V[B['groups']['joint-l-knee'], 1])
-        if arms: low = B['W'][:, [j for j, n in enumerate(B['names']) if n.startswith(('upperarm', 'lowerarm', 'wrist', 'finger', 'metacarpal'))]].sum(1) < .5; hair = None
+        if arms: low = B['W'][:, [j for j, n in enumerate(B['names']) if n.startswith(('upperarm', 'lowerarm', 'wrist', 'finger', 'metacarpal')) and n[-1] in arms]].sum(1) < .5; hair = None
         def fit(folder, stem, mat, use_hide=True, subd=1):
             idx, w, off, sc, dele = load_fit(f'{SYS}/{folder}/{stem}/{stem}.mhclo'); OV, UV, F, FT = load_obj(f'{SYS}/{folder}/{stem}/{stem}.obj')
             k = np.array([abs(V[sc[a][0], i] - V[sc[a][1], i]) / sc[a][2] if a in sc else 1. for i, a in enumerate('xyz')])

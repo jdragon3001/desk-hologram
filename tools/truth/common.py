@@ -55,7 +55,7 @@ def border(paths, w=640, h=360, pad=26):
     S = bpy.context.scene; m = np.zeros((h, w), bool)
     for p in paths:
         if os.path.exists(p):
-            with OpenEXR.File(p) as f: m |= np.isin(next(v.pixels for k, v in f.channels().items() if 'Material Index' in k), (8, 9, 10, 11))
+            with OpenEXR.File(p) as f: m |= np.isin(next(v.pixels for q in f.parts for k, v in q.channels.items() if 'Material Index' in k), (8, 9, 10, 11))
     y, x = np.where(m.any(1))[0], np.where(m.any(0))[0]
     if not len(y): return False
     S.render.use_border = True; S.render.use_crop_to_border = False; S.render.border_min_x, S.render.border_max_x = max(0, x[0] - pad) / w, min(w, x[-1] + pad) / w; S.render.border_min_y, S.render.border_max_y = 1 - min(h, y[-1] + pad) / h, 1 - max(0, y[0] - pad) / h; return True

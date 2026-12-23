@@ -10,7 +10,7 @@ export const FEEL = {
   pokeIn: .13, pokeAgain: .22, pokeDeep: .02,            // m/s of its own towards the middle; quiet time per hand and body
   pinchOn: .74, pinchOff: .46, pinchReach: .022,
   gripOn: .62, gripOff: .34, gripReach: .012,
-  dwell: .055, letGo: .1,                  // two and three camera frames; a hand moving fast lets go at once
+  dwell: .055, letGo: .16,                  // two and three camera frames; a hand moving fast lets go at once
   cupUp: .55, cupOff: .2, cupDwell: .2, cupDrop: .5,
   throwAt: .6, depthDoubt: .18, throwBack: .16,             // m/s; how far back to look for the real speed of the hand
   callOpen: .5, callStill: .2, callAway: .3, callHome: .8,   // seconds of open palm: when it is away / when it is at home
@@ -45,8 +45,9 @@ export function createTouch(ctx) {
     let low = 9; for (const i of TIP) low = Math.min(low, h.joints[i].y); const down = P.up < -.3 || (P.up < .25 && h.joints[9].y > low + .02);
     const atDesk = y != null ? down && low - y < .05 : down && P.up < -.6 && s.speed < .15;
     // a palm that has faced down in one place for a while is resting or typing, wherever the desk is thought to be
-    if (!s.post || s.holding || P.pos.distanceTo(s.post) > .06) { (s.post ??= V()).copy(P.pos); s.postAt = t; }
+    if (!s.post || s.holding || P.pos.distanceTo(s.post) > .07) { (s.post ??= V()).copy(P.pos); s.postAt = t; }
     let rests = t - s.postAt > .9 && P.up < -.3; if (!rests && P.up < -.3 && s.drift < .1) for (const k of hands.values()) if (k !== s && k.seen > t - .1 && k.work > .7 && k.h.palm.up < -.3 && Math.abs(k.h.palm.pos.y - P.pos.y) < .07) rests = true;   // both hands at the keyboard
+    s.stays = t - s.postAt > 1.3; if (s.stays) for (const k of hands.values()) if (k !== s && k.seen > t - .1 && k.stays && !k.holding) rests = true;   // two hands that both stay where they are, whichever way the camera looks
     s.work = clamp(s.work + ((atDesk || rests) && !s.point ? dt / .25 : -dt / (s.point ? .12 : .45))); s.lift = y != null ? low - y : 1;
     // carrying something: closed for a while without holding a hologram
     s.carry = !s.holding && !s.point && (h.grip > .5 || h.pinch.strength > .85) ? Math.min(.6, s.carry + dt) : Math.max(0, s.carry - dt * 2.5);

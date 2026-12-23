@@ -6,7 +6,7 @@ const srv = spawn(process.execPath, ['server.mjs', String(port)], { cwd: root, s
 setTimeout(() => { console.log('TIMEOUT'); end(1); }, +(a.max || 150) * 1000);
 try { b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal'] }); const p = await b.newPage({ viewport: { width: 1920, height: 1080 } });
   p.on('console', m => { if (['error', 'warning'].includes(m.type())) console.log(m.type() + ':', m.text().slice(0, 900)); }); p.on('pageerror', e => console.log('pageerror:', e.message));
-  await new Promise(r => setTimeout(r, 400)); await p.goto(`http://localhost:${port}/tools/matter/bench.html?t0=1&holo=${a.holo}&hands=${a.hands || 'none'}&bg=${a.bg || 'dusk'}&zoom=${a.zoom || 1}&render=${a.render || 'own'}&touch=${a.touch || 'own'}&${a.q || ''}`);
+  await new Promise(r => setTimeout(r, 400)); await (await import('../port.mjs')).serverUp(port, p); await p.goto(`http://localhost:${port}/tools/matter/bench.html?t0=1&holo=${a.holo}&hands=${a.hands || 'none'}&bg=${a.bg || 'dusk'}&zoom=${a.zoom || 1}&render=${a.render || 'own'}&touch=${a.touch || 'own'}&${a.q || ''}`);
   await p.waitForFunction('window.__app?.booted || window.__app?.errors?.length', null, { timeout: 60000 }); if (a.pre) await p.evaluate(a.pre); let at = 0;
   for (const f of (a.frames || '60').split(',').map(Number)) { await p.evaluate(n => __app.step(n), f - at); at = f; fs.writeFileSync(`${out}/${String(f).padStart(5, '0')}.png`, await p.screenshot(a.crop ? { clip: { x: 560, y: 140, width: 800, height: 800 } } : {})); }
   if (a.eval) console.log(JSON.stringify(await p.evaluate(a.eval))); if (a.gpu) console.log('gpu', JSON.stringify(await p.evaluate(() => __app.gpu()))); console.log('perf', JSON.stringify(await p.evaluate(() => __app.perf)));

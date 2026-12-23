@@ -12,7 +12,7 @@ let b; const done = async c => { await b?.close().catch(() => {}); srv.kill(); p
 try {
   b = await chromium.launch({ channel: 'chrome', headless: true, args }); const p = await b.newPage({ viewport: { width: +(a.w || 1280), height: +(a.h || 720) } });
   p.on('console', m => { if (['error', 'warning'].includes(m.type())) console.log(m.type() + ':', m.text().slice(0, 400)); }); p.on('pageerror', e => console.log('pageerror:', e.message));
-  await new Promise(r => setTimeout(r, 400)); const u = new URL(a.url || '/', `http://localhost:${port}`); u.searchParams.set('shot', '1'); await p.goto(u.href);
+  await new Promise(r => setTimeout(r, 400)); const u = new URL(a.url || '/', `http://localhost:${port}`); u.searchParams.set('shot', '1'); await (await import('./port.mjs')).serverUp(port, p); await p.goto(u.href);
   const ready = () => p.waitForFunction('window.__app?.booted', null, { timeout: 120000 });
   if (a.holos) { for (const h of a.holos.split(',')) { u.searchParams.set('holo', h); await p.goto(u.href); try { await ready(); } catch (e) { console.log(h, 'NO BOOT', e.message.slice(0, 200)); continue; } let at = 0; for (const f of (a.frames || '60').split(',').map(Number)) { await p.evaluate(n => __app.step(n), f - at); at = f; fs.writeFileSync(`${out}/${h}-${String(f).padStart(5, '0')}.png`, await p.screenshot()); } const e = await p.evaluate(() => __app.errors); if (e.length) console.log(h, 'ERRORS', e.join('\n')); } console.log('saved', out); await done(0); }
   await ready();

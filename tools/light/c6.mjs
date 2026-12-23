@@ -3,7 +3,7 @@ import { chromium } from 'playwright-core'; import { spawn } from 'node:child_pr
 const D = 'media/truth/light', names = fs.readdirSync(D).filter(f => f.endsWith('.json')).map(f => f.slice(0, -5)), out = 'out/raw/light/c6', port = 5146; fs.mkdirSync(out, { recursive: true }); if (!names.length) { console.log('no truth in', D); process.exit(1); }
 const srv = spawn(process.execPath, ['server.mjs', String(port)], { stdio: 'ignore' }); let b, ok = names.length > 0;
 try { await new Promise(r => setTimeout(r, 500)); b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal'] }); const p = await b.newPage({ viewport: { width: 1280, height: 720 } }); p.on('pageerror', e => console.log('page', e.message));
-  await p.goto(`http://localhost:${port}/?t0=1&room=fake&hands=poke&holo=galaxy&clip=/media/test/stage.mp4&shot=1`); await p.waitForFunction('window.__app?.booted', null, { timeout: 90000 });
+  await (await import('../port.mjs')).serverUp(port, p); await p.goto(`http://localhost:${port}/?t0=1&room=fake&hands=poke&holo=galaxy&clip=/media/test/stage.mp4&shot=1`); await p.waitForFunction('window.__app?.booted', null, { timeout: 90000 });
   for (const n of names) { const res = await p.evaluate(async ({ n, j, look }) => {
     const THREE = await import('three'), { EXRLoader } = await import('three/addons/loaders/EXRLoader.js'), a = __app, R = a.render, L = new EXRLoader(); L.setDataType(THREE.FloatType);
     const off = await L.loadAsync(`/media/truth/light/${n}-off.exr`), on = await L.loadAsync(`/media/truth/light/${n}-on.exr`), half = new Uint16Array(await (await fetch('/assets/stage/depth.bin')).arrayBuffer()), W = 640, H = 360;

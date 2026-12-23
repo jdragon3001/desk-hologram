@@ -30,4 +30,4 @@ if __name__ == '__main__':
     out, kind, sec = sys.argv[1], (sys.argv[2:] or ['walk'])[0], float((sys.argv[3:] or ['6'])[0]); os.makedirs(out, exist_ok=True); tex = textures(); E = path(kind, int(sec * FPS)); rng = np.random.default_rng(0)
     p = subprocess.Popen(['ffmpeg', '-y', '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-s', f'{W}x{H}', '-r', str(FPS), '-i', '-', '-c:v', 'libx264', '-crf', '20', '-pix_fmt', 'yuv420p', out + '/clip.mp4'], stdin=subprocess.PIPE)
     for e in E: _, im = cast(e[:, :3], e[:, 3], tex); im = cv2.GaussianBlur(im, (0, 0), .8).astype(np.float32) + rng.normal(0, 3, im.shape); p.stdin.write(im.clip(0, 255).astype(np.uint8).tobytes())
-    p.stdin.close(); p.wait(); json.dump(dict(fps=FPS, w=W, h=H, f=F0, w2c=E.tolist(), points=[[-.5, 0, .2], [.5, 0, .2], [0, 0, 0], [-.2, 0, .3], [.2, 0, -.3], [-.1, 0, -.3]]), open(out + '/truth.json', 'w')); print('ok', len(E))
+    p.stdin.close(); p.wait(); json.dump(dict(fps=FPS, w=W, h=H, f=F0, w2c=E.tolist(), points=[[-.5, 0, .2], [.5, 0, .2], [0, 0, .3], [-.2, 0, .3], [.2, 0, -.3], [-.1, 0, -.3]]), open(out + '/truth.json', 'w')); print('ok', len(E))

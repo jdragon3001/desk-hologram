@@ -8,7 +8,7 @@ try {
   for (const j of jobs) {
     const p = await b.newPage({ viewport: { width: j.w || 1280, height: j.h || 720 }, deviceScaleFactor: j.scale || 1 });
     const said = new Set(); p.on('console', m => { if (['error', 'warning'].includes(m.type()) && !said.has(m.text()) && said.add(m.text())) console.log(j.name, m.type() + ':', m.text().slice(0, 1500)); }); p.on('pageerror', e => console.log('pageerror:', e.message));
-    await p.goto(`http://localhost:${port}${j.url}${j.live ? '' : '&t0=1'}&shot=1`); await p.waitForFunction('window.__app?.booted', null, { timeout: 60000 });
+    await (await import('../port.mjs')).serverUp(port, p); await p.goto(`http://localhost:${port}${j.url}${j.live ? '' : '&t0=1'}&shot=1`); await p.waitForFunction('window.__app?.booted', null, { timeout: 60000 });
     if (j.pre) await p.evaluate(j.pre); let at = 0;
     if (j.hand) await p.evaluate(() => { const c = document.createElement('canvas'), a = __app; c.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;z-index:99;pointer-events:none'; c.width = innerWidth; c.height = innerHeight; document.body.append(c); const g = c.getContext('2d'); // the made-up hand has no picture of its own: draw its bones
       const v = a.camera.position.clone(); window.__hand = () => { g.clearRect(0, 0, c.width, c.height); g.lineCap = 'round'; g.strokeStyle = 'rgba(120,200,255,.55)'; for (const h of a.hands.list) for (let f = 0; f < 5; f++) { g.beginPath(); for (const i of [0, 1, 2, 3, 4].map(k => k && f * 4 + k)) { v.copy(h.joints[i]).project(a.camera); g.lineTo((v.x + 1) / 2 * c.width, (1 - v.y) / 2 * c.height); } g.lineWidth = f === 1 ? 5 : 3; g.stroke(); } }; });

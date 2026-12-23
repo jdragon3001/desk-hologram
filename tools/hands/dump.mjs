@@ -13,7 +13,7 @@ try {
     try {
       execFileSync('ffmpeg', ['-v', 'error', ...(j.ss ? ['-ss', j.ss] : []), ...(j.len ? ['-t', j.len] : []), '-i', j.file, '-vf', `fps=${fps},scale=640:640:force_original_aspect_ratio=decrease:flags=area`, '-q:v', '2', path.join(dir, '%05d.jpg')]);
       const files = fs.readdirSync(dir).sort().map(f => '/' + path.relative(root, path.join(dir, f))), p = await b.newPage(); p.setDefaultTimeout(600000); p.on('pageerror', e => console.error(String(e)));
-      await p.goto(`http://localhost:${port}/test/hands.html?idle=1`); await p.waitForFunction('window.ready'); const res = await p.evaluate(([f, o]) => window.dump(f, o), [files, { mirror, fps }]); await p.close();
+      await (await import('../port.mjs')).serverUp(port, p); await p.goto(`http://localhost:${port}/test/hands.html?idle=1`); await p.waitForFunction('window.ready'); const res = await p.evaluate(([f, o]) => window.dump(f, o), [files, { mirror, fps }]); await p.close();
       fs.writeFileSync(path.join(out, j.name + '.json'), JSON.stringify({ src: j.file, fps, mirror, ...res })); const n = res.frames.length, ms = res.frames.map(f => f.ms).sort((x, y) => x - y);
       console.log(`${j.name}: ${n} frames, ${res.delegate}, median ${ms[n >> 1]} ms, 95% ${ms[n * .95 | 0]} ms, hands/frame ${(res.frames.reduce((a, f) => a + f.hands.length, 0) / n).toFixed(2)}`);
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }

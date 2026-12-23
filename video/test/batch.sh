@@ -6,7 +6,7 @@ cd ${0:A:h:h}; export OMP_NUM_THREADS=4; O=../out/raw/solver; D=$O/done.txt; tou
 while (( SECONDS < 1500 )); do
   L=$(grep -vxFf $D $O/todo.txt | grep -v '^$' | head -1); [[ -z $L ]] && break; n=${L%% *}; c=${L#* }; j=$O/$n; mkdir -p $j; echo "== $n $(date +%H:%M:%S)"
   [[ $c == */solver/*/clip.mp4 && ! -f ${c:h}/truth.json ]] && .venv/bin/python test/synth.py ${c:h} ${c:h:t} 5
-  .venv/bin/python solve.py $c $j > $j/out.txt 2> $j/log.txt; grep -v h264 $j/log.txt | tail -25
+  .venv/bin/python solve.py $c $j > $j/out.txt 2> $j/log.txt; grep -vE "h264|esolver|hydra" $j/log.txt | tail -25
   R=""; [[ -f ${c:h}/truth.json ]] && R=$(.venv/bin/python test/evaluate.py $j ${c:h}/truth.json); p=../media/truth/objectron/${c:t:r}.pbdata; [[ -f $p ]] && R=$(.venv/bin/python test/arkit.py $j $p)
   echo "$n $R" | tee -a $O/results.txt; echo $L >> $D
 done; echo "end $(date +%H:%M:%S)"

@@ -8,5 +8,6 @@ while true; do
   if [[ ${A[1]} == finish ]]; then media/truth/_assets/py/bin/python tools/truth/finish.py ${A[2,-1]} > out/truth/last.log 2>&1; R=$?; grep -E 'found|published' out/truth/last.log >> out/truth/batch.log
   else TRUTH_SECONDS=$LEFT blender -b --factory-startup --python-exit-code 3 -P tools/truth/${A[1]}.py -- ${A[2,-1]} > out/truth/last.log 2>&1; R=$?; grep -E 'reach|contacts' out/truth/last.log >> out/truth/batch.log; fi
   echo "$(date +%H:%M:%S) $R $((SECONDS - S))s $L" >> out/truth/batch.log
+  (( R && R != 9 )) && cp out/truth/last.log "out/truth/fail-${A[1]}-${A[2]}.log"
   if (( R == 0 )); then echo "$L" >> $D; elif (( R != 9 )); then tail -5 out/truth/last.log >> out/truth/batch.log; echo "$L" >> $D; fi
 done
