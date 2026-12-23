@@ -299,7 +299,7 @@ export function fieldLines({ radius = .11, points = 32, loose = .06, stray = .03
   vec4 threadDash(int id, int layer, vec4 h){
     if (isLoose(h)) { int b = id % ${MAX_BURST}; float u = uBurst[b].w/mix(.6,1.25,h.z); if (layer > 0 || u >= 1. || uBurstD[b].w <= 0.) return vec4(0); return vec4(.5, .15*uR, .024*uR, smoothstep(0.,.08,u)*(1.-u*u)*1.6); }
     vec4 g = hash4(id*3+layer*7919+11); float l = lenOf(seed(id,h),h), hl = halfLen(l,h), sh = 1.-smoothstep(.04,.42,l);   // sh: 1 = pure dash
-    float lit = layer == 0 ? 1. : 0., crowd = smoothstep(.75,1.7,wob(seed(id,h)*.5,.4).y), rider = step(1.-min(uCarry*(.015 + 4.*crowd),.9), hash4(id+91).x*.8+g.x*.2), go0 = fract(h.w*.16 + float(layer)*mix(.035,.055,h.x) + (g.y-.5)*.02 + uFlow*mix(.92,1.08,h.z)), go = uDom > 0. ? go0 : 1.-go0, u = mix(go,.5,smoothstep(.15,.9,sh)), edge = smoothstep(0.,.1,go)*smoothstep(1.,.9,go);
+    float lit = layer == 0 ? 1. : 0., crowd = smoothstep(.95,1.75,wob(seed(id,h)*.5,.4).y), rider = step(1.-min(uCarry*(.006 + 2.9*crowd),.9), hash4(id+91).x*.8+g.x*.2), go0 = fract(h.w*.16 + float(layer)*mix(.035,.055,h.x) + (g.y-.5)*.02 + uFlow*mix(.92,1.08,h.z)), go = uDom > 0. ? go0 : 1.-go0, u = mix(go,.5,smoothstep(.15,.9,sh)), edge = smoothstep(0.,.1,go)*smoothstep(1.,.9,go);
     if (float(id) >= uShell) lit = 0.; float a = max(lit*sh*(.55 + .5*min(knot(seed(id,h)),3.)), rider*edge*1.05*(1.-sh)); return vec4(u, uR*mix(.1,.135,sh)*mix(.75,1.25,g.x), uR*mix(.0115,.017,sh)*mix(.8,1.2,g.w), a); }
   `;
   return { shape, uniforms };

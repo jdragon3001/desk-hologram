@@ -1,0 +1,12 @@
+[
+ {"name":"01-lamp","url":"clip=/media/clips/empty/desk-pen-pot-monitor.mp4&holo=thread","from":1,"sec":4.5,"text":"A hologram on your desk"},
+ {"name":"02-poke","url":"clip=/media/truth/touch/t01-poke-laptop/clip.mp4&holo=thread","from":0.7,"sec":5,"warm":20,"text":"Touch it. It answers."},
+ {"name":"03-palms","url":"clip=/media/clips/phone/first-person-hands-pinch-room.mp4&holo=plasma","from":3,"sec":4.5,"text":"It knows your hands"},
+ {"name":"04-mug","url":"clip=/media/clips/webcam/desk-mug-drink-daylight.mp4&holo=jellyfish","from":10,"sec":5,"text":"It lives in your room, light and all"},
+ {"name":"05-engine","url":"stage=1&hands=stretch&holo=engine","from":0,"sec":4,"text":"33 of them, each with its own touch"},
+ {"name":"06-koi","url":"stage=1&hands=poke&holo=koi","from":0,"sec":3},
+ {"name":"07-blackhole","url":"clip=/media/clips/empty/desk-pen-pot-monitor.mp4&holo=blackhole","from":1,"sec":3},
+ {"name":"08-galaxy","url":"stage=1&hands=cup&holo=galaxy","from":0,"sec":3},
+ {"name":"09-watch","url":"stage=1&hands=none&holo=watch","from":0,"sec":3},
+ {"name":"10-photo","url":"stage=1&hands=none&holo=thread","from":0,"sec":4.5,"text":"Or bring your own: a photo, a model, a video","at":{"0.1":"(async()=>{const r=await fetch('/out/raw/p3/hamburger.glb'),{bring}=await import('/src/bring/load.js');const d=await bring(__app,[new File([await r.blob()],'hamburger.glb')]);await __app.host.swap(d.id)})()"}}
+]

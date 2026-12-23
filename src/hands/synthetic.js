@@ -111,6 +111,7 @@ function anchor(name, J, o) { if (name === 'tip') return o.copy(J[8]); if (name 
 /** Same shape as createHands(ctx). opts: { noise 0|1, seed, side:'right'|'left', size, loop } default from the page URL. */
 export function createSyntheticHands(ctx, script = 'poke', opts = {}) {
   const url = new URLSearchParams(globalThis.location?.search || ''), o = { noise: +(url.get('noise') ?? 0), seed: +(url.get('seed') ?? 1), side: url.get('side') || 'right', size: 1, loop: true, ...opts };
+  if (script === 'none') return { list: [], update() {}, latency: 0, resultId: undefined };
   if (!plans[script]) { console.warn(`unknown hand script "${script}", using poke. Known: ${SCRIPTS.join(' ')}`); script = 'poke'; }
   const truthHands = { right: makeHand('syn-r', 'right'), left: makeHand('syn-l', 'left') }, tracks = createTracks(), rand = rng(o.seed * 7919 + 13), nr = rng(o.seed * 104729 + 7), gauss = () => Math.sqrt(-2 * Math.log(1 - nr())) * Math.cos(6.2832 * nr());
   const home = V(), centre = V(); const size = o.size * (1 + (rand() - .5) * .12), was = {}; let plan = null, t0 = 0, tries = 0, lastShot = -1, r = .11; const q = new Quaternion(), inv = new Matrix4(), queue = [], err = {};

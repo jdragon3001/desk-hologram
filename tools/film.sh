@@ -1,0 +1,5 @@
+#!/bin/zsh
+# Joins out/film/<name>.mp4 in the order of tools/film.json with short dissolves and a quiet CC0 track → out/film.mp4
+cd ${0:A:h:h}; ns=(${(f)"$(node -p "JSON.parse(require('fs').readFileSync('tools/film.json')).map(s=>s.name).join('\n')")}); in=(); f=""; k=0; off=0; prev="0:v"
+for n in $ns; do v=out/film/$n.mp4; [ -f $v ] || { echo "missing $v"; exit 1; }; d=$(ffprobe -v error -show_entries format=duration -of csv=p=0 $v); in+=(-i $v); if [ $k -gt 0 ]; then off=$((off - .35)); f+="[$prev][$k:v]xfade=transition=fade:duration=.35:offset=$off[x$k];"; prev="x$k"; fi; off=$((off + d)); k=$((k+1)); done
+ffmpeg -v error -y $in -i media/audio/music-calm.flac -filter_complex "${f}[$prev]fade=t=in:d=.5,fade=t=out:st=$((off - .8)):d=.8[v];[$k:a]volume=.6,afade=t=in:d=1,afade=t=out:st=$((off - 2)):d=2[a]" -map "[v]" -map "[a]" -t $off -c:v libx264 -threads 6 -crf 18 -pix_fmt yuv420p -c:a aac -movflags +faststart out/film.mp4 && ffprobe -v error -show_entries format=duration,size -of csv=p=0 out/film.mp4
