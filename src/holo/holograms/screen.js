@@ -22,11 +22,11 @@ const FS = `${GLSL_ROOM} uniform sampler2D tH,tD; uniform float uHasD,uG,uT2,uAv
 ${GLSL_NOISE}
 vec3 iron(float t){ t=clamp(t,0.,1.); vec3 c=mix(vec3(.004,.004,.030),vec3(.075,.010,.30),smoothstep(.0,.22,t)); c=mix(c,vec3(.52,.018,.33),smoothstep(.20,.42,t)); c=mix(c,vec3(1.05,.16,.035),smoothstep(.40,.62,t)); c=mix(c,vec3(1.35,.62,.04),smoothstep(.60,.82,t)); return mix(c,vec3(1.7,1.5,1.05),smoothstep(.82,1.,t)); }
 float lum(vec2 u,float l){ return dot(textureLod(uRoom,u,l).rgb,vec3(.42,.42,.16)); }
-float warmth(vec2 u){ float a=max(lum(vec2(.5),8.),.004), L=lum(u,1.4), D=lum(u,.2)-lum(u,2.6); float t=.80*L/(L+a*1.6)+clamp(D/a,-.5,.8)*.16; vec4 d=uHasD>.5?texture2D(tD,u):vec4(1.,0.,0.,0.); t*=mix(1.,.72,smoothstep(.8,2.4,d.r)); return mix(t,.74+.25*L/(L+a),d.g); }
+float warmth(vec2 u){ float a=max(lum(vec2(.5),8.),.004), L=lum(u,2.), D=lum(u,.2)-lum(u,2.6); float t=.86*L/(L+a*.75)+clamp(D/a,-.5,.8)*.16; vec4 d=uHasD>.5?texture2D(tD,u):vec4(1.,0.,0.,0.); t*=mix(1.,.72,smoothstep(.8,2.4,d.r)); return mix(t,.74+.25*L/(L+a),d.g); }
 void main(){ vec3 N0=normalize(n),W0=normalize(v); if(dot(N0,W0)<0.) N0=-N0; float nv=max(dot(N0,W0),0.), side=1.-smoothstep(.55,.98,abs(m.z)); vec2 u=s.xy/s.w*.5+.5; u+=N0.xy*.012*(1.-nv)+m.xy*side*.05; u=clamp(u,.002,.998);
- float print=texture2D(tH,k).r, t=warmth(u)*.86+print*.80; t+=.010*gnoise(vec3(k*vec2(210.,130.),uT2*3.)); vec3 c=iron(t)*uG;
+ float print=texture2D(tH,k).r, t=warmth(u)*.86+print*.80; vec3 c=iron(t+.008*gnoise(vec3(k*vec2(210.,130.),uT2*3.)))*uG;
  // lines of equal warmth, like heights on a map
- float q=t*11., w=fwidth(q), li=(1.-smoothstep(.6,1.6,abs(fract(q-.5)-.5)/max(w,1e-4)))*(1.-smoothstep(.10,.45,w)); c+=iron(t+.16)*li*.35;
+ float q=t*11., w=fwidth(q), li=(1.-smoothstep(.6,1.6,abs(fract(q-.5)-.5)/max(w,1e-4)))*(1.-smoothstep(.10,.45,w)); c+=iron(t+.16)*li*.22;
  // the scale at the right
  vec2 g=(k-vec2(.935,.5))*vec2(${W},${H}); float y=g.y/.112+.5, in1=step(abs(g.x),.0022)*step(abs(y-.5),.5), tick=step(abs(g.x+.0052),.0016+.0010*step(abs(fract(y*2.+.5)-.5),.06))*step(abs(fract(y*10.+.5)-.5),.055)*step(abs(y-.5),.505); float dim=smoothstep(.014,.004,abs(g.x+.001))*smoothstep(.60,.52,abs(y-.5)); c*=1.-.55*dim; c=mix(c,iron(y)*1.15,in1); c+=vec3(.75,.85,1.)*tick*.55;
  // four corner marks

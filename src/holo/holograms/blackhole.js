@@ -5,7 +5,7 @@ import { damp, clamp, Spring, touchUniforms, GLSL_TOUCH, GLSL_NOISE, GLSL_BLACKB
 const RS = .0150, E = .165; // Schwarzschild radius and half the drawing box, metres
 const VERT = `varying vec3 p; void main(){ p=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`;
 const FRAG = `
-uniform vec3 uEye; uniform mat4 uMV,uPr; uniform vec2 uRes; uniform sampler2D uRoom; uniform float uHas,uHeat,uFeed,uClock,uFlare,uThick; uniform vec4 uTilt; varying vec3 p;
+uniform vec3 uEye; uniform mat4 uMV,uPr; uniform vec2 uRes; uniform float uHeat,uFeed,uClock,uFlare,uThick; uniform vec4 uTilt; varying vec3 p;
 ${GLSL_TOUCH}
 ${GLSL_NOISE}
 ${GLSL_BLACKBODY}
@@ -26,20 +26,19 @@ void main(){ vec3 ro=uEye/${RS.toFixed(4)}, rd=normalize(p-uEye); float B=${(E /
     // thin glowing haze around the plane gives the disc body
     float rr=length(x.xz); float hz=exp(-pow(abs(x.y)/(.10*rr*uThick),1.5))*smoothstep(RI*.8,RI*1.3,rr)*(1.-smoothstep(RO*.45,RO,rr)); acc.rgb+=(1.-acc.a)*blackbody(4200.+1500.*uHeat)*hz*dt*.055*(1.+uHeat);
     x=x1; v=v1; }
-  float fade=1.-smoothstep(B*.55,B*.985,b); vec3 bg=vec3(0.); float cov=0.;
-  if(!fell){ vec2 suv=gl_FragCoord.xy/uRes; vec3 w=x*${RS.toFixed(4)}+normalize(v)*1.1; vec4 c=uPr*uMV*vec4(w,1.); vec2 uv=c.w>.02?c.xy/c.w*.5+.5:vec2(.5)+normalize(c.xy+1e-4)*.9; vec4 c0=uPr*uMV*vec4(uEye+rd*(length(uEye)+1.1),1.); uv=suv+(uv-(c0.xy/c0.w*.5+.5))*fade; uv=1.-abs(1.-mod(uv,2.)); cov=uHas*smoothstep(0.,.35,fade); bg=textureLod(uRoom,uv,0.).rgb; if(uHas<.5) bg=vec3(0.); }
-  else cov=1.;
+  vec3 bg=vec3(0.); float cov=0.;
+  if(fell) cov=1.; // the room behind is bent by the engine itself (ctx.render.warps), so it keeps its own light
   // light that skims the photon sphere piles up into one hair-thin ring
   float ring=fell?0.:exp(-pow((minr-1.5)/.10,2.)); acc.rgb+=(1.-acc.a)*blackbody(5600.)*ring*(.55+.8*uHeat);
   vec3 col=acc.rgb+(1.-acc.a)*bg*cov; float al=acc.a+(1.-acc.a)*cov; gl_FragColor=vec4(col,al); vec4 cp=uPr*uMV*vec4(near*${RS.toFixed(4)},1.); gl_FragDepth=clamp(cp.z/cp.w*.5+.5,0.,1.); }`;
 export default {
   id: 'blackhole', name: 'Black hole', family: 'energy', blurb: 'Feed it with a fingertip', color: 0xffb070, radius: .115, body: 'float', hover: .16,
   create(ctx, body) {
-    const tu = touchUniforms(), u = Object.assign({ uEye: { value: new THREE.Vector3() }, uMV: { value: new THREE.Matrix4() }, uPr: { value: new THREE.Matrix4() }, uRes: { value: new THREE.Vector2(1920, 1080) }, uRoom: { value: null }, uHas: { value: 0 }, uHeat: { value: .4 }, uFeed: { value: 0 }, uClock: { value: Math.random() * 40 }, uFlare: { value: 0 }, uThick: { value: 1 }, uTilt: { value: new THREE.Vector4() } }, tu.uniforms);
+    const tu = touchUniforms(), u = Object.assign({ uEye: { value: new THREE.Vector3() }, uMV: { value: new THREE.Matrix4() }, uPr: { value: new THREE.Matrix4() }, uRes: { value: new THREE.Vector2(1920, 1080) }, uHeat: { value: .4 }, uFeed: { value: 0 }, uClock: { value: Math.random() * 40 }, uFlare: { value: 0 }, uThick: { value: 1 }, uTilt: { value: new THREE.Vector4() } }, tu.uniforms);
     const mat = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, uniforms: u, transparent: true, side: THREE.BackSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(2 * E, 2 * E, 2 * E), mat), tilt = new THREE.Group(); mesh.frustumCulled = false; tilt.add(mesh); tilt.rotation.set(.20, 0, -.16);
     const inv = new THREE.Matrix4(), q = new THREE.Vector3(), sp = new Spring(1.1, .28), puff = new Spring(2.2, .3), v2 = new THREE.Vector2(); let heat = .4, feed = 0, flare = 0;
-    const em = { pos: new THREE.Vector3(), color: new THREE.Color(1, .62, .34), power: .5 };
+    const em = { pos: new THREE.Vector3(), color: new THREE.Color(1, .62, .34), power: .5 }, bend = { pos: new THREE.Vector3(), radius: .001, strength: .9, kind: 0 }; ctx.render?.warps?.push(bend);
     return { object: tilt, emitters: [em], solids: [],
       update(ctx, B) { const dt = Math.min(ctx.dt, 1 / 30); tu.tick(ctx, B); tilt.updateMatrix(); inv.copy(tilt.matrix).invert();
         // touches arrive in body space; the disc is tilted inside it
@@ -49,8 +48,8 @@ export default {
         tilt.rotation.x = .20 + sp.to(clamp(-B.vel.z * .9, -.6, .6), dt) + .035 * Math.sin(ctx.t * .31); tilt.rotation.z = -.16 + .03 * Math.sin(ctx.t * .23 + 1.); tilt.scale.setScalar(1 + .12 * puff.x + (B.stretch.amount > .01 ? .1 * B.stretch.amount : 0));
         const c = ctx.camera; c.updateMatrixWorld(); mesh.updateWorldMatrix(true, false); u.uEye.value.copy(c.position); mesh.worldToLocal(u.uEye.value); u.uMV.value.multiplyMatrices(c.matrixWorldInverse, mesh.matrixWorld); u.uPr.value.copy(c.projectionMatrix);
         const rt = ctx.renderer.getRenderTarget(); if (ctx.settings.outW) u.uRes.value.set(ctx.settings.outW, ctx.settings.outH); else ctx.renderer.getDrawingBufferSize(u.uRes.value);
-        if (ctx.frame.tex) { u.uRoom.value = ctx.frame.tex; u.uHas.value = 1; } em.power = .22 + .55 * heat; em.color.setRGB(1, .56 + .12 * heat, .28 + .16 * heat); },
+        bend.pos.copy(B.pos); bend.radius = RS * 2.45 * B.scale * (B.appear ?? 1); em.power = .22 + .55 * heat; em.color.setRGB(1, .56 + .12 * heat, .28 + .16 * heat); },
       poke(t) { if (t) { q.copy(t.p).applyMatrix4(inv); tu.ripple(q); } flare = Math.min(1.4, flare + .7); puff.kick(3); }, clap() { flare = 1.6; puff.kick(9); }, wave() { flare = 1; puff.kick(5); }, throw() { flare = 1; }, snap() { puff.kick(-7); flare = 1.4; }, beat(k) { puff.kick(k * 3); }, bounce(h) { puff.kick(h * 5); },
-      dispose() { mesh.geometry.dispose(); mat.dispose(); } };
+      dispose() { const w = ctx.render?.warps, i = w?.indexOf(bend) ?? -1; if (i >= 0) w.splice(i, 1); mesh.geometry.dispose(); mat.dispose(); } };
   },
 };

@@ -109,7 +109,7 @@ void main(){
   float hp = (l0 - luma(texture(tLow, vUv).rgb)) / (l0 + luma(texture(tLow, vUv).rgb) + .01), rel = clamp(-dot(vec2(hx, hy), inf.xy) / (l0 + .02), -.5, .5) * 1.1;
   vec3 p = world(vUv, z); float patchK = 0.;
   if (desk > .01 && uGridOn > .5) { vec2 t = (p.xz - uTop.xy) / uTop.z * vec2(.5, -.5) + .5; if (all(greaterThan(t, vec2(0.))) && all(lessThan(t, vec2(1.)))) { float day = smoothstep(.015, .16, luma(base)); vec2 q = t * 2. - 1.;                            // by day added light cannot show, so the shadow carries the presence
-    patchK = (1. - exp(-texture(tTop, t).a * mix(5., 8., day))) * uPatch * mix(.85, 1.1, day) * desk * smoothstep(1., .6, length(q)); } }
+    patchK = (1. - exp(-texture(tTop, t).a * mix(10., 14., day))) * uPatch * mix(.85, 1.1, day) * desk * smoothstep(1., .6, length(q)); } }
   float vis = e.a; vec3 add = alb * e.rgb * vis * (1. + rel) * mix(1.5, 1., desk) + s.rgb * (1. + hp * .8);
   // varnish: a mirror image, blurred more the further the thing is from the wood, broken up by the grain
   if (desk > .01 && uGridOn > .5) { vec4 q = uMirM * vec4(p.x, uDeskY, p.z, 1.); vec2 mu = q.xy / q.w + vec2(hp * .006, hp * .012); vec3 vd = normalize(uCamP - p); float c = sat(vd.y), F = .04 + .96 * pow(1. - c, 5.);

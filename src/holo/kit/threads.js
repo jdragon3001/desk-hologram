@@ -159,7 +159,7 @@ export function createThreads({
         vX = s*ext; vD = vec4(L+bx, R+by, bx/max(R,1.), floor(2.5 + g.x*2.)); vG = min(r/.75,1.) * (r > 1.5 ? 1. : .8);
         float spark = g.y > .93 ? 3.2 : 1.; float sweep = (L+R)*R / ((L+R+bx)*(R+by));
         vec3 col = mix(uColor, uTint, .35 + .6*step(.5,h.w)); col = mix(col, uHot, clamp((spark-1.)*.3 + heat*.6,0.,.85));
-        vC = col * D.w * sweep * depthFade(c) * (.35 + 2.4*pow(g.z,4.)) * spark * (1.+heat*2.5) * min(r/.75,1.);
+        vC = col * D.w * sweep * depthFade(c) * (.35 + 2.4*pow(g.z,4.)) * spark * (1.+heat*1.7) * min(r/.75,1.);
         vDay = dayAt(c); vT = vec3(t, min(D.w,1.)); c.xy += (t*vX.x + n*vX.y) / uRes * 2. * c.w; gl_Position = c;
       }`, fragmentShader: /* glsl */`
       precision highp float; in vec3 vC; in vec2 vX; in vec4 vD; in float vG, vDay; in vec3 vT; uniform vec3 uColor; uniform vec2 uRes; uniform sampler2D tScene; uniform float uScene; uniform float uDashLight, uGlass; out vec4 o;
@@ -299,7 +299,7 @@ export function fieldLines({ radius = .11, points = 32, loose = .06, stray = .03
   vec4 threadDash(int id, int layer, vec4 h){
     if (isLoose(h)) { int b = id % ${MAX_BURST}; float u = uBurst[b].w/mix(.6,1.25,h.z); if (layer > 0 || u >= 1. || uBurstD[b].w <= 0.) return vec4(0); return vec4(.5, .15*uR, .024*uR, smoothstep(0.,.08,u)*(1.-u*u)*1.6); }
     vec4 g = hash4(id*3+layer*7919+11); float l = lenOf(seed(id,h),h), hl = halfLen(l,h), sh = 1.-smoothstep(.04,.42,l);   // sh: 1 = pure dash
-    float lit = layer == 0 ? 1. : 0., crowd = smoothstep(.95,1.75,wob(seed(id,h)*.5,.4).y), rider = step(1.-min(uCarry*(.006 + 2.9*crowd),.9), hash4(id+91).x*.8+g.x*.2), go0 = fract(h.w*.16 + float(layer)*mix(.035,.055,h.x) + (g.y-.5)*.02 + uFlow*mix(.92,1.08,h.z)), go = uDom > 0. ? go0 : 1.-go0, u = mix(go,.5,smoothstep(.15,.9,sh)), edge = smoothstep(0.,.1,go)*smoothstep(1.,.9,go);
+    float lit = layer == 0 ? 1. : 0., crowd = smoothstep(.95,1.75,wob(seed(id,h)*.5,.4).y), rider = step(1.-min(uCarry*(.006 + 2.*crowd),.9), hash4(id+91).x*.8+g.x*.2), go0 = fract(h.w*.16 + float(layer)*mix(.035,.055,h.x) + (g.y-.5)*.02 + uFlow*mix(.92,1.08,h.z)), go = uDom > 0. ? go0 : 1.-go0, u = mix(go,.5,smoothstep(.15,.9,sh)), edge = smoothstep(0.,.1,go)*smoothstep(1.,.9,go);
     if (float(id) >= uShell) lit = 0.; float a = max(lit*sh*(.55 + .5*min(knot(seed(id,h)),3.)), rider*edge*1.05*(1.-sh)); return vec4(u, uR*mix(.1,.135,sh)*mix(.75,1.25,g.x), uR*mix(.0115,.017,sh)*mix(.8,1.2,g.w), a); }
   `;
   return { shape, uniforms };

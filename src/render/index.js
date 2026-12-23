@@ -5,7 +5,7 @@ import { material, draw, target, shared } from './pass.js';
 import * as S from './shaders.js';
 import { createEnv } from './env.js';
 
-export const LOOK = { power: .17, gloss: 3, patch: .7, bloom: .05, soft: .55, tint: .35, grain: 1 };      // tuned by eye beside media/ref; see tools/light
+export const LOOK = { power: .17, gloss: 3, patch: .8, bloom: .05, soft: .55, tint: .35, grain: 1 };      // tuned by eye beside media/ref; see tools/light
 const AVG = `uniform sampler2D tV, tPrev; uniform float uK; void main(){ vec3 c = vec3(0.); for (int y = 0; y < 9; y++) for (int x = 0; x < 16; x++) c += texture(tV, (vec2(x, y) + .5) / vec2(16., 9.)).rgb; o = vec4(mix(texture(tPrev, vec2(.5)).rgb, c / 144., uK), 1.); }`;
 const V3 = () => new THREE.Vector3(), V4 = () => new THREE.Vector4(0, 0, 0, 0), V2 = (x = 0, y = 0) => new THREE.Vector2(x, y), arr = (n, f) => Array.from({ length: n }, f);
 const HANDS = [0, 2, 3, 4, 5, 6, 8, 9, 10, 12, 14, 16, 20], ease = (r, dt) => 1 - Math.exp(-r * dt);
@@ -80,7 +80,7 @@ export function createRender(ctx) {
       const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, hs = Math.max(x1 - x0, z1 - z0) / 2; uTop.value.set(cx, cz, hs, 0); const yc = Math.max(dk, main.w > 0 ? main.y : dk + .15); topCam.fov = Math.atan(hs / FAR) * 360 / Math.PI; topCam.position.set(cx, yc + FAR, cz); topCam.near = 1; topCam.far = FAR + yc - dk + .05; topCam.lookAt(v.set(cx, yc, cz)); topCam.updateProjectionMatrix(); topCam.updateMatrixWorld(true);
       ne = 0; for (const b of bodies) b.group.traverse(find); lookFrom(topCam); scene(topCam, fix.top); gi ^= 1; const g = m.grid.uniforms; g.tV.value = fix.top.texture; g.tPrev.value = fix.grid[gi ^ 1].texture; g.uK.value = first ? 1 : ease(12, dt); draw(r, m.grid, fix.grid[gi]);
       m.dens.uniforms.tV.value = fix.top.texture; draw(r, m.dens, fix.topB[0]);
-      const s = Math.min(2, Math.max(.4, (.012 + .33 * (yLow - dk)) / (2 * hs) * 64 / 3.4)); for (let i = 0; i < 3; i++) { blur(fix.topB[0], fix.topB[1], s, 0); blur(fix.topB[1], fix.topB[0], 0, s); }      // the higher it floats, the softer its shadow
+      const s = Math.min(2, Math.max(.3, (.008 + .16 * (yLow - dk)) / (2 * hs) * 64 / 3.4)); for (let i = 0; i < 3; i++) { blur(fix.topB[0], fix.topB[1], s, 0); blur(fix.topB[1], fix.topB[0], 0, s); }      // the higher it floats, the softer its shadow
       reflect.makeScale(1, -1, 1).setPosition(0, 2 * dk, 0); mirCam.matrixWorld.multiplyMatrices(reflect, camera.matrixWorld).multiply(flipX); mirCam.matrixWorldInverse.copy(mirCam.matrixWorld).invert(); mirCam.near = camera.near; mirCam.far = camera.far; mirCam.fov = Math.atan(ty * 1.7) * 360 / Math.PI; mirCam.aspect = camera.aspect; mirCam.updateProjectionMatrix();   // wider than the picture: a reflection must not end where the picture does
      
       m.room.uniforms.uMirM.value.copy(bias).multiply(mirCam.projectionMatrix).multiply(mirCam.matrixWorldInverse); lookFrom(mirCam); scene(mirCam, T.mir); lookBack();
