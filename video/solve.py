@@ -16,7 +16,7 @@ class Fail(Exception): pass
 
 
 def say(stage, p, msg): print(json.dumps(dict(stage=stage, progress=round(p, 3), message=msg)), flush=True); LOG[stage] = round(time.time() - T0, 1)
-def note(*a): print(f'[{time.time() - T0:6.1f}]', *a, file=sys.stderr, flush=True)
+def note(*a): print(f'[{time.time() - T0:6.1f} cpu {time.process_time():6.1f}]', *a, file=sys.stderr, flush=True)
 def tool(n): return next((d + n for d in ('/opt/homebrew/bin/', '/usr/local/bin/', '/usr/bin/') if os.path.exists(d + n)), n)
 
 
@@ -252,7 +252,7 @@ def main():
         if S['parallax'] < 1: q['note'] = 'still camera: depth comes from the learned model only'
         if dur > a.max_s + .5: q['reason'] = f'Ready. Only the first {a.max_s:.0f} seconds are used.'
         if desk is None: q['reason'] = (q['reason'] + ' No desk or floor was found, so the hologram floats.').strip()
-        res['quality'] = q; q['seconds'] = round(time.time() - T0, 1); q['steps'] = LOG; json.dump(res, open(out('solve.json'), 'w')); np.savez(out('cams.npz'), R=S['R'], t=S['t'], f=S['f'], X=S['X']); say('done', 1, q['reason'] or 'Ready'); note(json.dumps(q))
+        res['quality'] = q; q['seconds'] = round(time.time() - T0, 1); q['cpu_seconds'] = round(time.process_time(), 1); q['steps'] = LOG; json.dump(res, open(out('solve.json'), 'w')); np.savez(out('cams.npz'), R=S['R'], t=S['t'], f=S['f'], X=S['X']); say('done', 1, q['reason'] or 'Ready'); note(json.dumps(q))
     except Fail as e:
         q.update(verdict='fail', reason=str(e), seconds=round(time.time() - T0, 1)); json.dump(dict(base, frames=[], desk=None, depth=dict(w=0, h=0), quality=q), open(out('solve.json'), 'w')); say('failed', 1, str(e)); sys.exit(2)
 

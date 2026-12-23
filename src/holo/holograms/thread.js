@@ -25,8 +25,8 @@ export default {
   create(ctx, body) {
     let s0 = (body?.seed ?? 1) * 1e4 | 0; if (ctx.params?.has?.('t0')) s0 = +(ctx.params.get('seed') ?? 1) * 7919;
     const rnd = () => { s0 = s0 + 0x6D2B79F5 | 0; let t = Math.imul(s0 ^ s0 >>> 15, 1 | s0); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }, r = (a, b) => a + (b - a) * rnd();
-    const field = fieldLines({ radius: R, points: 40, loose: .075, stray: .035 }), U = field.uniforms;
-    const th = createThreads({ count: 800, points: 40, shape: field.shape, uniforms: U, dashLayers: 3, glows: 6, glass: 1, cover: 1, width: .00062, minPx: 1.2, light: .2, dashLight: .5, depthR: R, back: .4, shutter: .6, inertia: .55 });
+    const field = fieldLines({ radius: R, points: 40, loose: .075, stray: .06 }), U = field.uniforms;
+    const th = createThreads({ count: 960, points: 40, shape: field.shape, uniforms: U, dashLayers: 4, glows: 6, glass: 1, cover: 1, width: .00062, minPx: 1.2, light: .2, dashLight: .5, depthR: R, back: .4, shutter: .6, inertia: .55 });
 
     const hubs = Array.from({ length: HUBS }, (_, i) => ({ p: V(r(-.6, .6), r(-.6, .6), r(-.6, .6)), v: V(), to: V(), w: 0, tw: 0, wv: 0, s: r(0, 99), kick: V() }));
     const pulses = [];                                                       // { t, depth, down, hold, up }

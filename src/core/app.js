@@ -32,13 +32,15 @@ async function boot() {
   ctx.ui = await safe('ui', () => createUI(ctx), { update() {} });          // first: it paints the opening screen
   ctx.render = await safe('render', () => createRender(ctx));
   const clip = q.get('clip'), fixed = q.has('t0');
-  const src = q.get('job') ? null : clip ? ctx.source.openClip(clip, { mirror: q.get('mirror') === '1', play: !fixed }) : ctx.source.openCamera(ctx.settings.camera);
-  const room = q.get('job') ? Promise.resolve(null) : safe('room', async () => (await import('../room/index.js')).createRoom(ctx), null);
+  // no camera: a rendered desk stands in, with exact depth, and the mouse is the finger
+  ctx.useStage = async () => { if (ctx.stage) return; ctx.stage = true; await ctx.source.openClip('/assets/stage/stage.mp4', { mirror: false, play: !fixed }); const { createRoom } = await import('../room/index.js'), old = ctx.room; ctx.room = createRoom(ctx, { fake: true }); if (old && old !== ctx.room) old.dispose?.(); };
+  const src = q.get('stage') ? ctx.useStage() : q.get('job') ? null : clip ? ctx.source.openClip(clip, { mirror: q.get('mirror') === '1', play: !fixed }) : ctx.source.openCamera(ctx.settings.camera);
+  const room = q.get('stage') ? Promise.resolve(null) : q.get('job') ? Promise.resolve(null) : safe('room', async () => (await import('../room/index.js')).createRoom(ctx), null);
   const hands = safe('hands', async () => { const s = q.get('hands'); return s ? (await import('../hands/synthetic.js')).createSyntheticHands(ctx, s) : (await import('../hands/index.js')).createHands(ctx); }, nothing);
   const touch = safe('touch', async () => (await import('../touch/index.js')).createTouch(ctx), nothing);
   await src; if (q.get('job')) await safe('video', async () => (await import('../video/index.js')).openJob(ctx, q.get('job')));
   if (fixed) { await room.then(r => ctx.room = r ?? ctx.room); await hands.then(h => ctx.hands = h); await touch.then(h => ctx.touch = h); }
-  else { room.then(r => ctx.room = r ?? ctx.room); hands.then(h => ctx.hands = h); touch.then(h => ctx.touch = h); }
+  else { room.then(r => { if (!ctx.stage) ctx.room = r ?? ctx.room; else r?.dispose?.(); }); hands.then(h => ctx.hands = h); touch.then(h => ctx.touch = h); }
   await safe('hologram', () => ctx.host.start(q.get('holo') || ctx.settings.holo || 'thread'));
   Promise.all([room, hands, touch]).then(() => { ctx.ready = true; ctx.bus.emit('ready'); });
   if (!fixed) requestAnimationFrame(loop);
@@ -55,8 +57,9 @@ function finish() {
   const shown = ctx.source.shown(ctx.hands?.resultId);
   if (shown) { ctx.frame.id = shown.id; ctx.frame.time = shown.time; ctx.frame.mediaTime = shown.mediaTime; ctx.frame.tex = shown.rt.texture; }
   try { ctx.room?.compose?.(ctx); } catch (e) { fail('room', e); } // occlusion depth for the frame actually shown
+  try { ctx.mousehand?.update(); } catch (e) { fail('mouse', e); }
   for (const k of ['touch', 'host', 'ui']) try { ctx[k]?.update?.(ctx); } catch (e) { fail(k, e); }
-  try { ctx.render?.frame(ctx); } catch (e) { fail('render', e); }
+  try { if (ctx.viewCamera) ctx.roomview.frameDraw(); else ctx.render?.frame(ctx); } catch (e) { fail('render', e); }
 }
 const seen = new Set(); const fail = (k, e) => { const m = k + ': ' + (e.stack || e); if (!seen.has(m)) { seen.add(m); ctx.errors.push(m); console.error(k, e); } };
 function loop(now) {

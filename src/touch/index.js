@@ -133,14 +133,15 @@ export function createTouch(ctx) {
       if (ok && p.h.palm.normal.dot(k.h.palm.normal) < -.45) return [p, k]; } return null;
   }
   function take(B, S, s, mode, t) {
-    const g = { s, mode, off: V(), q: q.copy(B.quat).clone(), hq: frameOf(s.h, new Quaternion()), at: t, bad: 0, open: s.h.pinch.gap ?? 0, last: V(), lastV: V(), trail: [], gone: 0, sm: new Quaternion() };
+    const g = { s, side: s.h.side, mode, off: V(), q: q.copy(B.quat).clone(), hq: frameOf(s.h, new Quaternion()), at: t, bad: 0, open: s.h.pinch.gap ?? 0, last: V(), lastV: V(), trail: [], gone: 0, sm: new Quaternion() };
     g.sm.copy(g.hq); point(g, g.last); g.off.copy(B.pos).sub(g.last); if (mode === 'cup') { g.off.set(0, B.radius + .012, 0); } else if (g.off.length() > B.radius) g.off.setLength(B.radius);
     S.grips.push(g); s.holding = B; if (S.grips.length === 1) { B.held = { hands: [s.h], mode, pos: B.pos.clone(), quat: mode === 'cup' ? null : B.quat.clone(), since: t }; emit('hold', B, { hand: s.h, amount: 1, mode }); } return g;
   }
   function speedOf(g, t, o) { // the fastest steady tenth of a second just before letting go: the hand is already slowing when fingers open
     const L = g.trail, back = Math.min(.32, F.throwBack + (g.loose ? t - g.loose : 0)); o.set(0, 0, 0); let best = 0;
     for (let i = L.length - 1; i > 0; i--) {
-      if (t - L[i].t > back) break; let n = 0, mt = 0; b.set(0, 0, 0); for (let k = i; k >= 0 && L[i].t - L[k].t < .085; k--) { n++; mt += L[k].t; b.add(L[k].p); } if (n < 3) break; mt /= n; b.divideScalar(n);
+      if (t - L[i].t > back) break; let n = 0, mt = 0; b.set(0, 0, 0); for (let k = i; k >= 0 && L[i].t - L[k].t < .085; k--) { n++; mt += L[k].t; b.add(L[k].p); } if (n < 3) { if (i > 0 && L[i].t - L[i - 1].t > .07) { const v = a.copy(L[i].p).sub(L[i - 1].p).divideScalar(L[i].t - L[i - 1].t).length(); if (v > best) { best = v; o.copy(a); } } if (i < 2) break; continue; }   // frames missing: distance over time
+      mt /= n; b.divideScalar(n);
       let tt = 0; a.set(0, 0, 0); for (let k = i; k > i - n; k--) { const w = L[k].t - mt; tt += w * w; a.addScaledVector(c.copy(L[k].p).sub(b), w); } a.divideScalar(tt || 1); const v = a.length(); if (v > best) { best = v; o.copy(a); }
     }
     return best;
@@ -175,7 +176,10 @@ export function createTouch(ctx) {
       if (!here) { // vanished: wait for it, or find it under a new name
         const heir = list.find(k => !k.holding && t - k.born < .4 && point({ mode: g.mode, s: k }, a).distanceTo(b.copy(g.last).addScaledVector(g.lastV, Math.min(.15, g.gone))) < .1 && (g.mode === 'cup' || Math.max(k.h.pinch.strength, k.h.grip) > .4));
         if (heir) { s.holding = null; g.s = heir; heir.holding = B; g.gone = 0; frameOf(heir.h, g.hq); g.sm.copy(g.hq); g.q.copy(B.quat); point(g, g.last); g.off.copy(B.pos).sub(g.last).clampLength(0, B.radius + .02); }
-        else { g.gone += dt; if (g.gone > (g.lastV.length() > .9 ? .09 : F.lost)) drop(B, S, g, t, true); }
+        else { // or it comes back open, somewhere else: it was thrown while the camera could not follow
+          const far = list.find(k => !k.holding && t - k.born < .12 && k.h.side === g.side && k.h.palm.pos.distanceTo(g.last) < .5 && Math.max(k.h.pinch.strength, k.h.grip) <= .4);
+          if (far) { g.trail.push({ t, p: point({ mode: g.mode, s: far }, V()).add(far.h.palm.pos).multiplyScalar(.5) }); g.s.holding = null; g.s = far; drop(B, S, g, t); continue; }
+          g.gone += dt; if (g.gone > (g.lastV.length() > .9 ? .09 : F.lost)) drop(B, S, g, t, true); }
         continue;
       }
       g.gone = 0; const P = h.palm; let bad; g.rush = Math.max((g.rush ?? 0) * Math.exp(-dt / .12), s.speed);
@@ -184,7 +188,7 @@ export function createTouch(ctx) {
         }
       else if (g.mode === 'grab') bad = h.grip < F.gripOff || (g.rush > .7 && h.grip < .5);
       else { a.copy(B.pos).sub(P.pos); bad = P.up < F.cupOff || P.vel.y < -F.cupDrop || a.length() > B.radius + .1 || h.grip > .92; }
-      g.bad = bad ? g.bad + dt : 0; point(g, a); g.trail.push({ t, p: a.clone().add(P.pos).multiplyScalar(.5) }); while (t - g.trail[0].t > .5) g.trail.shift();
+      g.bad = bad ? g.bad + dt : 0; point(g, a); if (!(h.lost > .045)) g.trail.push({ t, p: a.clone().add(P.pos).multiplyScalar(.5) }); while (g.trail.length > 1 && t - g.trail[0].t > .5) g.trail.shift();
       g.last.copy(a); g.lastV.copy(P.vel); if (g.bad >= (g.rush > .7 ? .03 : F.letGo)) drop(B, S, g, t); 
     }
     if (!S.grips.length) { if (!S.palms) { B.stretch.amount = 0; S.two = null; } return; }

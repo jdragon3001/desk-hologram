@@ -12,7 +12,7 @@ const mix = (a, b, k) => a + (b - a) * k;
 
 // Metres at 0.5 m. side, depth, rel (shake from frame to frame): measured on real film by tools/hands/jitter.mjs, rounded up.
 // The Slow ones (wander over a third of a second), drop and size: assumed until tools/hands/noise.mjs has a rendered recording.
-export const NOISE = { fps: 30, latency: .034, side: .0009, sideSlow: .003, depth: .004, depthSlow: .012, rel: .0014, relSlow: .004, tau: .35, drop: .015, size: .03 };
+export const NOISE = { fps: 30, latency: .034, side: .0009, sideSlow: .003, depth: .004, depthSlow: .012, rel: .0014, relSlow: .006, tilt: .15, tau: .35, drop: .015, size: .03 };
 
 const REST = { curl: [.35, .32, .36, .4, .45], spread: .35, pinch: 0 };
 const POINT = { curl: [.75, .06, .8, .85, .85], spread: .2, pinch: 0 };
@@ -138,8 +138,11 @@ export function createSyntheticHands(ctx, script = 'poke', opts = {}) {
       for (let i = 0; i < 64; i++) e.slow[i] = e.slow[i] * a + gauss() * b;
       if (e.drop > 0) { e.drop--; continue; } if (nr() < NOISE.drop) { e.drop = nr() * 3 | 0; continue; }
       const P = new Float32Array(63), z0 = -off.copy(h.palm.pos).applyMatrix4(inv).z, k = z0 / .5, dz = (gauss() * NOISE.depth + e.slow[63] * NOISE.depthSlow) * k * k;
+      // slow depth errors are not separate for each joint: the whole hand is judged a little too tilted, and each finger a little too bent
+      const c0 = offB.copy(h.palm.pos).applyMatrix4(inv), x0 = c0.x, y0 = c0.y;
       for (let i = 0; i < 21; i++) {
-        off.copy(h.joints[i]).applyMatrix4(inv); const z = -off.z, f = i % 4 ? 1.15 : (i ? 1.5 : 1), g = (gauss() * NOISE.side + e.slow[i * 3] * NOISE.sideSlow) * f * k, g2 = (gauss() * NOISE.side + e.slow[i * 3 + 1] * NOISE.sideSlow) * f * k, zz = (z + dz + (gauss() * NOISE.rel + e.slow[i * 3 + 2] * NOISE.relSlow) * f) * (1 + e.bias * (o.noise > 1 ? 1 : 0)), m = zz / z;
+        off.copy(h.joints[i]).applyMatrix4(inv); const z = -off.z, f = i % 4 ? 1.15 : (i ? 1.5 : 1), fi = i ? (i - 1) / 4 | 0 : 0, seg = i ? (i - 1) % 4 / 3 : 0, g = (gauss() * NOISE.side + e.slow[i * 2] * NOISE.sideSlow) * f * k, g2 = (gauss() * NOISE.side + e.slow[i * 2 + 1] * NOISE.sideSlow) * f * k;
+        const tilt = ((off.x - x0) * e.slow[60] + (off.y - y0) * e.slow[61]) * NOISE.tilt, zz = (z + dz + tilt + gauss() * NOISE.rel * f + e.slow[44 + fi] * seg * NOISE.relSlow) * (1 + e.bias * (o.noise > 1 ? 1 : 0)), m = zz / z;
         P[i * 3] = (off.x + g) * m; P[i * 3 + 1] = (off.y + g2) * m; P[i * 3 + 2] = -zz;
       }
       dets.push({ apparent: h.apparent, score: .95, P, size: 1 });

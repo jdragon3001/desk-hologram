@@ -14,6 +14,8 @@ export function createHost(ctx) {
     if (!b.home && s?.mode === 'desk' && desk) out.y = desk.y + b.hover * b.scale;
     if (b.slot) out.add(b.slot); return out;
   };
+  /** put a body somewhere: 'desk' (over the table), 'air' (in front of you), 'palm' (comes to your open hand) */
+  host.place = (b, mode) => { b.place = mode; b.free = 0; if (mode === 'air') { b.home = V().set(0, -.02, -.55).applyMatrix4(ctx.camera.matrixWorld); } else b.home = null; if (mode === 'palm') { const h = ctx.hands?.list?.find(h => h.present && !h.mouse); if (h) b.calling = { hand: h, t: 6 }; } };
   host.add = async (id, opt = {}) => {
     const def = await get(id);
     const b = { id: nid++, type: id, def, seed: Math.random() * 100, pos: V(), quat: Q(), vel: V(), angVel: V(), scale: opt.scale ?? 1, baseRadius: def.radius ?? .1, hover: opt.hover ?? def.hover ?? .16,
@@ -94,7 +96,7 @@ export function createHost(ctx) {
       try { (kinds[b.bodyKind] ?? kinds.float).step(b, dt, ctx); } catch (e) { report(b, 'body', e); }
       if (!Number.isFinite(b.pos.x + b.pos.y + b.pos.z + b.quat.w)) { host.home(b, b.pos); b.vel.set(0, 0, 0); b.angVel.set(0, 0, 0); b.quat.identity(); }
       b.group.position.copy(b.pos); b.group.quaternion.copy(b.quat); b.group.scale.setScalar(Math.max(1e-4, b.scale * b.appear)); b.group.updateMatrixWorld(true);
-      try { host.motions?.apply?.(b, dt, ctx); b.inst.update?.(ctx, b); host.looks?.apply?.(b, dt, ctx); } catch (e) { report(b, 'update', e); }
+      try { host.motions?.apply?.(b, dt, ctx); const cam = ctx.camera; if (ctx.viewCamera) ctx.camera = ctx.viewCamera; try { b.inst.update?.(ctx, b); host.looks?.apply?.(b, dt, ctx); } finally { ctx.camera = cam; } } catch (e) { report(b, 'update', e); }
     }
   };
   // all light sources in the scene, in world space, for the light pass

@@ -11,7 +11,15 @@ ALL = 150 if KIND == "quick" else 600; D = os.path.join(D, KIND); os.makedirs(D,
 def alive(p):
     try: os.kill(p, 0); return True
     except OSError: return False
-def jobs(): return sorted(f for f in os.listdir(D) if f.endswith(".job"))
+def jobs():
+    """Oldest first, except commands holding a word from logs/q/first (the lead's order of the day)."""
+    try: first = open(os.path.join(ROOT, "logs", "q", "first")).read().split()
+    except OSError: first = []
+    def rank(f):
+        try: c = " ".join(json.load(open(os.path.join(D, f)))["cmd"])
+        except (OSError, ValueError): c = ""
+        return next((i for i, w in enumerate(first) if w in c), len(first)), f
+    return sorted((f for f in os.listdir(D) if f.endswith(".job")), key=rank)
 def drain():
     t0 = time.time(); idle = time.time()
     while time.time() - t0 < ALL:
