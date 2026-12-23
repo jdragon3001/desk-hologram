@@ -9,12 +9,17 @@ export function createHost(ctx) {
   const host = { bodies: [], kinds: {}, looks: null, motions: null, lastActive: 0 }; // import track fills kinds / looks / motions
   const call = (b, n, ...a) => { try { b.inst?.[n]?.(...a); } catch (e) { report(b, n, e); } };
   const seen = new Set(), report = (b, n, e) => { const k = b.type + n + e.message; if (!seen.has(k)) { seen.add(k); console.error('hologram', b.type, n, e); ctx.errors.push(`${b.type}.${n}: ${e.stack || e}`); } };
+  const q0 = new URLSearchParams(location.search), faceClear = q0.has('face') || !q0.has('t0');
   host.home = (b, out) => {
     const s = ctx.room?.spot, desk = ctx.room?.desk; out.copy(b.home ?? s?.pos ?? _a.set(0, -.05, -.65));
     if (!b.home && s?.mode === 'desk' && desk) out.y = desk.y + b.hover * b.scale;
     if (b.slot) out.add(b.slot);
     // stay whole inside the picture: lower it first (never into the desk), then further away
     if (!b.home) { const c = ctx.camera, r = b.radius * 1.12, ty = Math.tan(c.fov * Math.PI / 360) * .95, low = desk ? desk.y + b.radius * .9 : -9; for (let i = 0; i < 3; i++) { _h.copy(out).applyMatrix4(c.matrixWorldInverse); const over = _h.y + r - ty * -_h.z; if (over <= 0) break; const drop = Math.min(over, Math.max(0, out.y - low)); out.y -= drop; if (drop < over - 1e-4) { _h2.copy(out).sub(c.position); _h2.y = 0; out.addScaledVector(_h2.normalize(), Math.min(.12, (over - drop) / ty)); } } }
+    // keep the person's face clear: slide to the side with more room, only as far as needed. Filmed test clips reach for a fixed spot, so not there (face=1 turns it on).
+    const f = ctx.faces?.list?.[0]?.pos; if (f && !b.home && faceClear) { const c = ctx.camera; _h.copy(out).applyMatrix4(c.matrixWorldInverse); _h2.copy(f).applyMatrix4(c.matrixWorldInverse); const hz = -_h.z, fz = -_h2.z, r = b.radius * b.scale;
+      if (fz > hz * .9) { const up = (r / hz + .12 / fz) - Math.abs(_h.y / hz - _h2.y / fz), need = r / hz + .09 / fz, dx = _h.x / hz - _h2.x / fz; if (!b.side || Math.abs(_h2.x / fz) > .12) b.side = _h2.x > 0 ? -1 : 1;
+        if (up > 0 && dx * b.side < need) { const room = Math.tan(c.fov * Math.PI / 360) * c.aspect * .95 - r / hz, want = Math.max(-room, Math.min(room, _h2.x / fz + b.side * need)); _h.x += (want * hz - _h.x) * Math.min(1, up / .05); out.copy(_h.applyMatrix4(c.matrixWorld)); } } }
     return out;
   };
   host.setKind = (b, id) => { if (!host.kinds[id] || b.bodyKind === id) return; b.kindState?.dispose?.(); b.kindState = null; b.bodyKind = id; b.vel.set(0, 0, 0); b.free = 0; };
