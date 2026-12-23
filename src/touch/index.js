@@ -8,6 +8,8 @@ export const FEEL = {
   viewJump: .012,                          // in a tenth of a second the measured depth moves this much by itself
   viewSlack: .010,                         // distance along the line of sight is the least sure: forgive this much
   pokeIn: .13, pokeAgain: .22, pokeDeep: .02,            // m/s of its own towards the middle; quiet time per hand and body
+  tapSize: .008, workTime: 1.5,          // typing: a fingertip going this far up or down in the picture against its knuckle, metres; for this long in one place
+  seenOpen: .03, known: .3,              // before a first hold: seen open for this long, and in view for this long
   pinchOn: .74, pinchOff: .5, pinchReach: .022,
   gripOn: .62, gripOff: .34, gripEase: .5, gripReach: .012,
   dwell: .055, letGo: .1, swing: .08,                  // two and three camera frames; a hand moving fast lets go at once
@@ -30,7 +32,7 @@ const pointing = (c, was) => was ? c[1] < .4 && c[3] - c[1] > .2 : c[1] < .3 && 
 const typing = s => s.stays && s.work > .4;       // a finger straight for a moment while the hand stays at the keys is not pointing
 
 export function createTouch(ctx) {
-  const hands = new Map(), bodies = new Map(), F = FEEL;
+  const hands = new Map(), bodies = new Map(), F = FEEL; let muddle = -9;      // when any palm last flipped: a hand that turns up then is not trusted at once
   const emit = (type, body, e) => { const o = { type, body, t: ctx.t, ...e }; T.count[type] = (T.count[type] ?? 0) + 1; ctx.bus.emit('touch', o); };
 
   // ---- what each hand is doing, whatever is near it ------------------------------------------------
@@ -38,11 +40,13 @@ export function createTouch(ctx) {
     let s = hands.get(h.id); if (!s) hands.set(h.id, s = { h, id: h.id, work: 0, pinchOpen: { t: -9, p: V() }, gripOpen: { t: -9, p: V() }, trail: [], still: 0, seen: t, born: t, quiet: 0, waved: -9, pin: V(), pinV: V(), carry: 0 });
     s.h = h; s.seen = t; const P = h.palm, desk = ctx.room?.desk, y = desk && desk.found !== false ? desk.y : null;
     if (h.pinch.strength < .5) { s.pinchOpen.t = t; s.pinchOpen.p.copy(h.pinch.pos); }
+    // a hand that was never seen open is most often a ghost the tracker draws inside a blurred real one: it may not take hold
+    s.loose = h.grip < .5 && h.pinch.strength < .7 ? (s.loose ?? 0) + dt : 0; if (s.loose > F.seenOpen) s.real = true;
     if (h.grip < .5) { s.gripOpen.t = t; s.gripOpen.p.copy(P.pos); }
     const kc = s.c ? 1 - Math.exp(-dt / .05) : 1; s.c ??= [0, 0, 0, 0, 0]; for (let i = 0; i < 5; i++) s.c[i] += (h.curl[i] - s.c[i]) * kc;   // one shaky frame does not change what the hand is doing
     s.point = pointing(s.c, s.point); s.swipe = s.c[1] < .3 && (s.c[3] > .42 || P.open > .4); s.speed = P.vel.length();
     // a palm that turns over from one picture to the next is not a hand (yet): the tracker is guessing at something half hidden
-    if (!s.nor) s.nor = P.normal.clone(); if (s.nor.dot(P.normal) < .45) s.odd = t; s.nor.lerp(P.normal, 1 - Math.exp(-dt / .12)).normalize();
+    if (!s.nor) s.nor = P.normal.clone(); if (s.nor.dot(P.normal) < .45) s.odd = muddle = t; s.nor.lerp(P.normal, 1 - Math.exp(-dt / .12)).normalize();
     // working at the desk: palm down, fingertips on or just over it. Slow to believe, slower to forget.
     let low = 9; for (const i of TIP) low = Math.min(low, h.joints[i].y); const down = P.up < -.3 || (P.up < .25 && h.joints[9].y > low + .02);
     const atDesk = y != null ? down && low - y < .05 : down && P.up < -.6 && s.speed < .15;
@@ -102,7 +106,7 @@ export function createTouch(ctx) {
     }
     if (!T.on || mine || T.told) return; T.deep = Math.max(T.deep, T.depth);
     const tip = h.joints[TIP[f]];
-    if (T.justBegan) { T.deep = 0; T.tap = false; T.moved = 0; T.way = 0; T.radial = 0; T.along = 0; T.ok = !s.fold && T.fresh && T.intent > .5 && t - s.born > .08 && !(t - s.odd < .4) && !S.two && t > S.quiet && !B.calling; }
+    if (T.justBegan) { T.deep = 0; T.tap = false; T.moved = 0; T.way = 0; T.radial = 0; T.along = 0; T.ok = !s.fold && !s.busy && T.fresh && T.intent > .5 && t - s.born > .08 && !(t - s.odd < .4) && !S.two && t > S.quiet && !B.calling; }
     if (!T.ok || S.two || t < S.quiet || s.c[f] > .6) { T.told = true; return; }
     // how it came in, over the last tenth of a second; the clearest look so far counts
     const e = c.copy(tip).sub(T.trail[0].p), ez = e.dot(u), way = e.addScaledVector(u, -Math.sign(ez) * Math.min(Math.abs(ez), F.viewJump)).length(); // depth jitters: that much is not movement
@@ -128,7 +132,7 @@ export function createTouch(ctx) {
   // ---- holding ------------------------------------------------------------------------------------------
   const point = (g, o) => o.copy(g.mode === 'pinch' ? g.s.h.pinch.pos : g.s.h.palm.pos);
   function wants(B, S, s, t) {
-    if (s.holding && s.holding !== B) return null; const h = s.h, R = B.radius, P = h.palm; if (s.fold || t - s.odd < .7 || t - s.born < .07 || (!S.grips.length && t - S.letGo < (S.thrown ? .5 : S.brief ? .25 : .8))) return null;   // just let go: fingers may brush together
+    if (s.holding && s.holding !== B) return null; const h = s.h, R = B.radius, P = h.palm; if (s.fold || (s.busy && !S.grips.length) || t - s.odd < .7 || (t - s.born < 1.2 && t - muddle < .7) || (!s.real && !S.grips.length) || (!S.grips.length && t - s.born < F.known) || t - s.born < .07 || (!S.grips.length && t - S.letGo < (S.thrown ? .5 : S.brief ? .25 : .8))) return null;   // just let go: fingers may brush together
     const near = (o, reach) => S.grips.length > 0 ||  t - o.t < .28 || (t - o.t < 1.2 && o.p.distanceTo(B.pos) < R + reach + .04);           // it closed here, not on the way here
     if (s.carry < .4 || S.grips.length) {                                  // a hand that was closed all along is carrying something else
     const pg = h.pinch.strength > F.pinchOn ? gap(B, h.pinch.pos, 0) : 9; if (pg < -.012 && h.pinch.strength > .85 && s.work < .3) s.inIt ??= t; else if (pg > 0) s.inIt = null;   // fingers shut deep inside it for a while: meant, even if the closing was not seen
@@ -228,10 +232,10 @@ export function createTouch(ctx) {
       const h = s.h, P = h.palm; if (s.holding) { S.call.delete(s.id); continue; } a.copy(B.pos).sub(P.pos); const dist = a.length(); a.divideScalar(dist || 1);
       // call: an open palm, held still, turned up or shown to it or to the camera
       b.copy(ctx.camera?.position ?? b.set(0, 0, 0)).sub(P.pos).normalize(); const show = Math.max(P.normal.dot(a), P.normal.dot(b)), up = P.up > .6, high = s.lift > .03;
-      const asks = !s.fold && P.open > .5 && s.drift < F.callStill && high && dist < 1.6 && !B.held && !B.calling5 && (away ? (up || show > .6) && dist > B.radius + .06 : up && s.drift < .1 && dist < .7 && dist > B.radius + .1 && P.open > .65);
+      const asks = !s.fold && !s.busy && P.open > .5 && s.drift < F.callStill && high && dist < 1.6 && !B.held && !B.calling5 && (away ? (up || show > .6) && dist > B.radius + .06 : up && s.drift < .1 && dist < .7 && dist > B.radius + .1 && P.open > .65);
       let k = S.call.get(s.id) ?? 0; k = asks ? k + dt : Math.max(0, k - dt * 3); S.call.set(s.id, k); if (k > (away ? F.callOpen : F.callHome)) { S.call.set(s.id, -1.2); emit('call', B, { hand: h, amount: 1 }); }
       // wave: a flat hand pushing the air through where it floats
-      const v = P.vel, sp = s.speed; if (sp > F.waveSpeed && P.open > .4 && !list.some(k => k !== s && k.h.palm.open > .3 && k.speed > .25 && k.h.palm.vel.dot(v) < -.5 * k.speed * sp) && !B.held && !s.fold && !(t - s.odd < .4) && s.work < .4 && t - S.lastWave > .8 && t - s.born > .1) {
+      const v = P.vel, sp = s.speed; if (sp > F.waveSpeed && P.open > .4 && !list.some(k => k !== s && k.h.palm.open > .3 && k.speed > .25 && k.h.palm.vel.dot(v) < -.5 * k.speed * sp) && !B.held && !s.fold && !s.busy && !(t - s.odd < .4) && s.work < .4 && t - S.lastWave > .8 && t - s.born > .1) {
         const flat = Math.abs(v.dot(P.normal)) / sp, along = -clamp(-v.dot(d.copy(P.pos).sub(B.pos)) / (sp * sp), 0, .08); c.copy(P.pos).addScaledVector(v, -along).sub(B.pos);
         if (flat > .6 && c.length() < B.radius + .075) { S.lastWave = t; S.quiet = t + .8; emit('wave', B, { hand: h, vel: v.clone(), dir: v.clone().normalize(), amount: sp }); }
       }
@@ -251,15 +255,46 @@ export function createTouch(ctx) {
     for (const x of list) if (x.fold && x.fold.distanceTo(x.h.palm.pos) > .15) x.fold = null;
   }
 
+  // Where hands are working: the palm stays, not open or turned up, while the fingers keep moving. It belongs to the place, not to one hand,
+  // because the tracker drops, renames and doubles typing hands. Places are kept as seen by the camera (tangents), as wide as a hand looks there.
+  const spots = [], seenAt = (p, o) => o.copy(p).applyMatrix4(ctx.camera.matrixWorldInverse);
+  function working(list, t, dt) {
+    if (!ctx.camera) return;
+    for (const s of list) { const h = s.h, P = h.palm, k = 1 - Math.exp(-dt / .03); s.taps ??= [0, 0, 0, 0].map(() => ({ x: null, ext: 0, dir: 0 }));
+      for (let i = 0; i < 4; i++) { const o = s.taps[i], j = 8 + i * 4; seenAt(h.joints[j], a); seenAt(h.joints[j - 3], b); const x = (a.y / -a.z - b.y / -b.z) * -b.z; o.x = o.x == null ? x : o.x + (x - o.x) * k; const e = o.x - o.ext;
+        if (!o.dir) { if (Math.abs(e) > F.tapSize) { o.dir = Math.sign(e); o.ext = o.x; } } else if (e * o.dir > 0) o.ext = o.x; else if (-e * o.dir > F.tapSize) { o.dir = -o.dir; o.ext = o.x; s.tapAt = t; } }
+      seenAt(P.pos, c); s.vx = c.x / -c.z; s.vy = c.y / -c.z; s.vz = -c.z; if (s.holding) continue;
+      const busyLooking = s.drift < .22 && !s.point && P.up < .4 && P.open < .6 && t - (s.tapAt ?? -9) < .5;
+      let z = null, d = 9; for (const q of spots) { const l = Math.hypot(q.x - s.vx, q.y - s.vy); if (l < q.r && l < d) { d = l; z = q; } }
+      if (!z) { if (!busyLooking) continue; spots.push(z = { x: s.vx, y: s.vy, z: s.vz, r: 0, n: 0, seen: t, on: false }); }
+      if (busyLooking) { const e = 1 - Math.exp(-dt / 1.2); z.x += (s.vx - z.x) * e; z.y += (s.vy - z.y) * e; z.z += (s.vz - z.z) * e; if (z.at !== t) { z.at = t; z.n = Math.min(F.workTime + 1.5, z.n + dt); } }
+      z.r = clamp(.09 / z.z + .04, .12, .5); }
+    for (let i = spots.length; i--;) { const z = spots[i]; if (z.at !== t) z.n -= dt * .35; if (z.n > F.workTime) z.on = true; else if (z.n < .4) z.on = false; if (z.n <= 0) spots.splice(i, 1); }
+    for (const s of list) s.busy = s.h.busy = !s.holding && spots.some(q => q.on && Math.hypot(q.x - s.vx, q.y - s.vy) < q.r);
+  }
+
+  // A hologram does not sit on hands that are working: it slides to the nearest free place that keeps it whole in the picture, and comes back when they stop.
+  const hm = V(), free = V();
+  function makeRoom(B, S, t, dt) {
+    if (!ctx.camera || !ctx.host?.home) return; const on = spots.filter(z => z.on); if (!on.length && !B.dodge) return;
+    if (on.length && !(t - (S.roomAt ?? -9) < .25)) { S.roomAt = t; ctx.host.home(B, hm); seenAt(hm, hm); const Z = -hm.z, x = hm.x / Z, y = hm.y / Z, R = B.radius * 1.12 / Z, ty = Math.tan(ctx.camera.fov * Math.PI / 360) * .96, tx = ty * ctx.camera.aspect;
+      const over = (px, py) => on.reduce((m, z) => Math.max(m, R + z.r - Math.hypot(px - z.x, py - z.y)), 0); let best = null, bc = 1e9;
+      if (over(x, y) > .02) { const was = S.room; for (const z of on) for (let i = 0; i < 24; i++) { const w = i * Math.PI / 12, l = R + z.r + .01, px = z.x + Math.cos(w) * l, py = z.y + Math.sin(w) * l; if (Math.abs(px) + R > tx || Math.abs(py) + R > ty) continue;
+          const cost = Math.hypot(px - x, py - y) + over(px, py) * 6 - Math.sin(w) * .06 + (was ? Math.hypot(px - was.x, py - was.y) * .6 : 0); if (cost < bc) { bc = cost; best = { x: px, y: py }; } } }
+      S.room = best; S.roomTo = best ? (S.roomTo ?? V()).set((best.x - x) * Z, (best.y - y) * Z, 0).transformDirection(ctx.camera.matrixWorld).multiplyScalar(Math.hypot(best.x - x, best.y - y) * Z) : null; }
+    if (!on.length) S.room = S.roomTo = null;
+    B.dodge ??= V(); free.copy(S.roomTo ?? free.set(0, 0, 0)); B.dodge.lerp(free, 1 - Math.exp(-(S.roomTo ? 2.2 : .9) * dt)); if (!S.roomTo && B.dodge.length() < .001) B.dodge = null;
+  }
+
   const live = [];
   const T = {
-    feel: F, count: {}, ms: 0, hands,
+    feel: F, count: {}, ms: 0, hands, spots,
     update() {
       const t0 = performance.now(), t = ctx.t, dt = Math.max(1e-4, ctx.dt), all = ctx.host?.bodies ?? []; live.length = 0;
       const seen = (ctx.hands?.list ?? []).filter(h => h.present && h.confidence > .25); if (seen.length > 1) seen.sort((p, k) => k.age - p.age);
       seen.forEach((h, i) => { if (h.age > 1.2 || (i < 2 && !(i && seen[0].side === h.side))) live.push(readHand(h, t, dt)); });      // a third hand, or a second left one, is most often a ghost: it has to last
-      for (const [k, s] of hands) if (t - s.seen > 1.5) hands.delete(k); folded(live, t, dt);
-      for (const B of all) { if (B.leaving) { B.touches.length = 0; B.held = null; continue; } const S = stateOf(B); holdBody(B, S, live, t, dt); touchBody(B, S, live, t, dt); signs(B, S, live, t, dt); }
+      for (const [k, s] of hands) if (t - s.seen > 1.5) hands.delete(k); folded(live, t, dt); working(live, t, dt);
+      for (const B of all) { if (B.leaving) { B.touches.length = 0; B.held = null; continue; } const S = stateOf(B); makeRoom(B, S, t, dt); holdBody(B, S, live, t, dt); touchBody(B, S, live, t, dt); signs(B, S, live, t, dt); }
       claps(live, t);
       for (const [B, S] of bodies) if (!all.includes(B) || B.leaving) { for (const g of S.grips) g.s.holding = null; S.grips.length = 0; if (!all.includes(B)) bodies.delete(B); }
       T.ms = T.ms * .95 + (performance.now() - t0) * .05;
