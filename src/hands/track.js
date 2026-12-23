@@ -8,6 +8,7 @@ export const TUNE = {
   side: .0016,        // expected sideways noise, tangent units (about 1 px of 640)
   depth: .012,        // expected noise of the whole hand's depth, fraction of the distance
   rel: .0035,         // expected noise of a joint's depth relative to the hand, metres
+  trendK: .5, trend0: .35, trendW: .8,   // depth: how fast a one-sided error is believed to be a movement
   leap: .07,          // one picture may not surprise the depth by more than this, metres: no hand does that, the tracker does
   coast: .13, gone: .26,          // seconds without a measurement: predict, then hold still, then drop
   maxLead: .11, blend: .022,
@@ -17,7 +18,7 @@ const inv = new Matrix4(), w = new Vector3(), vw = new Vector3();
 
 class Track {
   constructor(id) {
-    this.x = new Float64Array(N); this.v = new Float64Array(N); this.err = new Float64Array(N); this.r = new Float64Array(N);
+    this.x = new Float64Array(N); this.v = new Float64Array(N); this.err = new Float64Array(N); this.r = new Float64Array(N); this.g = new Float64Array(N);
     this.m = new Float64Array(N); this.t = -1; this.t0 = 0; this.votes = 0; this.id = id; this.n = 0; this.pose = new Matrix4(); this.hand = makeHand(id, 'right'); this.score = 0;
   }
   channels(P) { // P: 63 camera-space metres, z negative forward
@@ -28,7 +29,7 @@ class Track {
   }
   measure(t, P, tShow, quality) {
     const m = this.channels(P), first = this.t < 0, dt = Math.min(.2, Math.max(.004, t - this.t));
-    if (first) { this.x.set(m); this.v.fill(0); this.err.fill(0); this.t0 = t; }
+    if (first) { this.x.set(m); this.v.fill(0); this.err.fill(0); this.g.fill(0); this.t0 = t; }
     else {
       const before = this.lead(tShow), px = this.x, v = this.v;
       const old = this.scratch ??= new Float64Array(N); for (let i = 0; i < N; i++) old[i] = px[i] + v[i] * before + this.err[i] * this.fade(tShow);
@@ -37,7 +38,8 @@ class Track {
         const sig = (i === ROOT ? TUNE.depth : i % 3 === 2 ? TUNE.rel : TUNE.side) * loose;
         const pred = px[i] + v[i] * dt; let e = m[i] - pred; if (i === ROOT) { const most = TUNE.leap * k / Math.exp(pred); e = Math.max(-most, Math.min(most, e)); } const a = Math.abs(e) / sig;
         // smoothed surprise decides between steady and quick
-        this.r[i] += (Math.min(a, 6) - this.r[i]) * .45; const s = Math.min(1, Math.max(0, (Math.max(this.r[i], a * .6) - .9) / 2.6));
+        this.r[i] += (Math.min(a, 6) - this.r[i]) * .45; let s = Math.min(1, Math.max(0, (Math.max(this.r[i], a * .6) - .9) / 2.6));
+        if (i % 3 === 2 || i === ROOT) { this.g[i] += (Math.max(-3, Math.min(3, e / sig)) - this.g[i]) * TUNE.trendK; s = Math.max(s, Math.min(1, Math.max(0, (Math.abs(this.g[i]) - TUNE.trend0) / TUNE.trendW))); }   // errors that keep one sign are a movement in depth, not jitter
         const slow = i === ROOT ? .86 : i % 3 === 2 ? .82 : .66, quick = i === ROOT ? .52 : i % 3 === 2 ? .5 : .22;
         const th = Math.pow(slow + (quick - slow) * s, k), g = 1 - th * th, h = (1 - th) * (1 - th);
         px[i] = pred + g * e; v[i] += h * e / dt;

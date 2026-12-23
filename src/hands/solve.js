@@ -6,7 +6,7 @@
 // scaled down and only softly believed; the lengths decide.
 import { BONE_LEN, PARENT, MCP } from './bones.js';
 const LSUM = BONE_LEN.reduce((a, b) => a + b, 0), hyp = Math.hypot;
-export const SOLVE = { zs: .8, sigL: .005, sigP: .004, sigZ: .018, seen: .95, iters: 8 };
+export const SOLVE = { zs: .8, sigL: .005, sigP: .004, sigZ: .018, seen: .95, seenOpen: 1, iters: 8 };
 // Stiff pairs: every bone, and the distances inside the palm.
 export const EDGE = []; for (let i = 1; i < 21; i++) EDGE.push([i, PARENT[i], BONE_LEN[i], 0]);
 const palm = [[5, 1], [9, 2], [13, 3], [17, 4], [1, 0]]; for (let a = 0; a < 5; a++) for (let b = a + 1; b < 5; b++) { const p = MCP[palm[a][1]], q = MCP[palm[b][1]]; EDGE.push([palm[a][0], palm[b][0], hyp(p[0] - q[0], p[1] - q[1], p[2] - q[2]), 1]); }
@@ -24,6 +24,9 @@ function chol(M, b, n) { // symmetric positive solve, in place
 export function solveHand(lm, world, tx, ty, size = 1, opt = SOLVE) {
   let sum = 0, mx = 0, my = 0; for (let i = 1; i < N; i++) { const p = PARENT[i]; sum += hyp(world[i * 3] - world[p * 3], world[i * 3 + 1] - world[p * 3 + 1], world[i * 3 + 2] - world[p * 3 + 2]); }
   const s = LSUM * size / (sum || 1);
+  // how straight the last three fingers are. The tracker draws a pointing or closed hand 5% small, an open or gripping one at full size (measured on two rendered people)
+  let open = 0; for (const b of [9, 13, 17]) { const l = (i, j) => hyp(world[i * 3] - world[j * 3], world[i * 3 + 1] - world[j * 3 + 1], world[i * 3 + 2] - world[j * 3 + 2]); open += l(b, b + 3) / (l(b, b + 1) + l(b + 1, b + 2) + l(b + 2, b + 3) || 1) / 3; }
+  const seen = opt.seen + (opt.seenOpen - opt.seen) * Math.min(1, Math.max(0, (open - .75) / .15));
   for (let i = 0; i < N; i++) { X[i * 3] = world[i * 3] * s; X[i * 3 + 1] = -world[i * 3 + 1] * s; X[i * 3 + 2] = -world[i * 3 + 2] * s; mx += A[i * 2] = (lm[i * 3] * 2 - 1) * tx; my += A[i * 2 + 1] = (1 - lm[i * 3 + 1] * 2) * ty; }
   mx /= N; my /= N;
   // depth of each joint against the middle of the hand, seen along the ray to the hand rather than along the camera's axis
@@ -37,7 +40,7 @@ export function solveHand(lm, world, tx, ty, size = 1, opt = SOLVE) {
     for (let i = 0; i < N; i++) { H[i].fill(-iZ / N); H[i][i] += iZ; }                              // relative depth: free to move as a whole
     let m = 0; for (let i = 0; i < N; i++) m += (D[i] - R[i]) / N; for (let i = 0; i < N; i++) g[i] = -iZ * (D[i] - R[i] - m); rms = 0;
     for (let k = 0; k < EDGE.length; k++) {
-      const [i, j, L0, p] = EDGE[k], L = (opt.len ? opt.len[k] : L0 * opt.seen) * size, ax = A[i * 2], ay = A[i * 2 + 1], bx = A[j * 2], by = A[j * 2 + 1], dx = ax * D[i] - bx * D[j], dy = ay * D[i] - by * D[j], dz = D[i] - D[j], l = hyp(dx, dy, dz) || 1e-6, e = l - L; rms += e * e;
+      const [i, j, L0, p] = EDGE[k], L = (opt.len ? opt.len[k] : L0 * seen) * size, ax = A[i * 2], ay = A[i * 2 + 1], bx = A[j * 2], by = A[j * 2 + 1], dx = ax * D[i] - bx * D[j], dy = ay * D[i] - by * D[j], dz = D[i] - D[j], l = hyp(dx, dy, dz) || 1e-6, e = l - L; rms += e * e;
       const w = (p ? iP : iB) / (1 + (e / .012) ** 2), a = (dx * ax + dy * ay + dz) / l, b = -(dx * bx + dy * by + dz) / l;
       H[i][i] += w * a * a; H[j][j] += w * b * b; H[i][j] += w * a * b; H[j][i] += w * a * b; g[i] -= w * a * e; g[j] -= w * b * e;
     }

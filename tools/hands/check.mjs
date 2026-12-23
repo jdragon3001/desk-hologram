@@ -25,7 +25,7 @@ if (what === 'c1') {
 } else if (what === 'c2') {
   const file = load(); for (const known of [true, false]) { let good = 0, n = 0, lost = 0; const by = {}, off = [], part = { front: [0, 0], behind: [0, 0] }, person = { front: [0, 0], behind: [0, 0] };
     for (const rec of [...file.tries, ...file.people]) { const { ctx, hold } = await scene(rec, file, known ? rec.size : 1), H = ctx.hands, inv = ctx.camera.matrixWorldInverse, c = new THREE.Vector3(...rec.ball).applyMatrix4(inv); let last = -1;
-      while (!H.done) { hold(); ctx.tick(); if (H.frame === last || H.frame < 0) continue; last = H.frame; if (/^t02/.test(rec.script)) { const s = rec.frames[last].t; if (s < 2.2 || s > 2.6) continue; }   /* t02 proves only the pass behind (docs/TRUTH.md) */ if (rec.centre) c.set(...rec.centre[last]).applyMatrix4(inv);
+      while (!H.done) { hold(); ctx.tick(); if (H.frame === last || H.frame < 0) continue; last = H.frame; const only = { t02: [[2.2, 2.6]], t13: [[.53, .83], [2, 2.3]] }[rec.script.slice(0, 3)]; if (only && !only.some(([p, k]) => rec.frames[last].t >= p && rec.frames[last].t <= k)) continue;   /* t02 proves only the pass behind, t13 only the pass in front (docs/TRUTH.md) */ if (rec.centre) c.set(...rec.centre[last]).applyMatrix4(inv);
         for (const h of H.truthAt[H.frame]) { const e = H.list.filter(x => x.present).sort((x, y) => x.palm.pos.distanceTo(h.palm.pos) - y.palm.pos.distanceTo(h.palm.pos))[0];
           for (const f of [4, 8, 12, 16, 20]) { a.copy(h.joints[f]).applyMatrix4(inv); const z = -a.z + c.z, k = c.z / a.z; if (Math.hypot(a.x * k - c.x, a.y * k - c.y) > rec.r || Math.abs(z) < .01) continue;   // covers the ball in the picture, and is not level with its middle
             n++; const w = by[rec.script] ??= [0, 0]; w[1]++; const way = z > 0 ? 'behind' : 'front', P = part[way], Q = rec.blender ? person[way] : [0, 0]; P[1]++; Q[1]++; if (e && e.palm.pos.distanceTo(h.palm.pos) < .3) { a.copy(e.joints[f]).applyMatrix4(inv); const ze = -a.z + c.z; if ((ze > 0) === (z > 0)) { good++; w[0]++; P[0]++; Q[0]++; } else off.push([rec.script + rec.seed, z, ze]); } else lost++; } } } }
@@ -33,7 +33,7 @@ if (what === 'c1') {
     known ? say(n > 500 && good / n >= .95 && t13 && Object.values(part).every(x => x[1] && x[0] / x[1] >= .95), line) : console.log('note ' + line);
     console.log(`     all: ${two(part)} | rendered person: ${two(person)}${t13 ? '' : ' | IN FRONT IS NOT PROVEN on the rendered person until t13-front-desk is there (t01 has no fingertip in front)'}`); }
 } else if (what === 'c3') {
-  for (const s of ['poke', 'hold', 'stretch', 'throw', 'callback']) { const sets = []; for (const seed of [1, 201, 202]) sets.push(await run(s, { n: 100, noise: 1, v, seed })); say(sets.every(r => r.ok >= 90), `C3 ${s}: ${sets.map(r => r.ok).join(', ')} of 100   (set 1 was used for tuning, 201 and 202 never) ${JSON.stringify(sets.map(r => r.why))}`); }
+  for (const s of ['poke', 'hold', 'stretch', 'throw', 'callback']) { const sets = []; for (const seed of [1, 301, 302]) sets.push(await run(s, { n: 100, noise: 1, v, seed })); say(sets.every(r => r.ok >= 90), `C3 ${s}: ${sets.map(r => r.ok).join(', ')} of 100   (set 1 was used for tuning, 301 and 302 never) ${JSON.stringify(sets.map(r => r.why))}`); }
   for (const s of ['typing', 'drinking']) { const r = await run(s, { n: 30, noise: 1, v }); say(r.ok === r.n, `C3 made-up ${s}, ${r.n} runs: ${r.n - r.ok} with a false trigger ${JSON.stringify(r.why)}`); }
-  const { clips } = await import('./real.mjs'); await clips(say, v);
+  const { clips } = await import('./real.mjs'); await clips(say, v); await clips(say, v, true);
 }

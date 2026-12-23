@@ -50,4 +50,11 @@ Thumb-to-finger gap, front view (M, laptop-view-open-palms-pinches): shut 0-4 mm
 loosened for them. Seen from behind (first person) a shut pinch can read 30-40 mm. Black silhouettes against a bright wall are not found at all.
 
 ## While held
-The depth part of the grip fades (2.5 per second), so a depth error at the moment of gripping does not stay. Fingers sorted right while held, rendered hands: 43% before, about 70% after (M, four holds).
+The depth part of the grip fades (2.5 per second), so a depth error at the moment of gripping does not stay. Fingers sorted right while held, rendered hands, three random seeds: 53-64% without, 69-70% with (M, four holds).
+
+## Two systematic depth errors, found by splitting time from place
+- The filter lagged 10-35 mm in depth while a finger moved. It now notices errors that keep one sign (movement) apart from errors that change sign (jitter): median lag 14 to 7 mm on pokes 1-8, 18 to 13 on pokes 9-16.
+- The tracker draws pointing and closed hands about 5% small but open or gripping hands at full size (M: the WebXR mesh and, independently, the Blender person). One factor for both put
+  gripping hands 30 mm too near. The factor now follows how straight the last three fingers are. C2 86.1 to 92.2%, side-on holds 75 to 89.5%.
+- Tried without gain: letting the bone lengths choose the tilt per picture; looking further ahead than 35 ms (no better on pokes 9-16).
+- What is left in C2 is mostly fingertips truly within 3 cm of the ball's middle.
