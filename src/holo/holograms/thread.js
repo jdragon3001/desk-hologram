@@ -75,7 +75,7 @@ export default {
         jab = Math.max(jab * Math.exp(-7 * dt), into, sp * .6);                // a finger already slows down as it lands: its best speed just before counts
         if (near.justBegan && t - hitT > .3) hit(near.p, Math.max(jab, .1)); else if (near.depth > -.004 && go > .24 && (armed && t - hitT > .3 || t - hitT < .2)) { hit(near.p, go); armed = false; } if (go < .12) armed = true; }
       touchK = damp(touchK, touching || bowl ? 1 : 0, touching || bowl ? 20 : t - hitT < .5 ? .8 : 2.5, dt); attn = Math.max(touchK, damp(attn, 0, 1.2, dt));
-      fingerW = damp(fingerW, touching || bowl ? 1 : near ? best : 0, touching || bowl ? 25 : near ? 9 : t - hitT < .5 ? .8 : 3, dt);
+      fingerW = damp(fingerW, touching || bowl ? 1 : near ? best * .4 : 0, touching || bowl ? 25 : near ? 9 : t - hitT < .5 ? .8 : 3, dt);
       const slow = 1 - quiet * .8, speed = .55 + excite * .9, k = 42 * (1 + excite), dmp = 6.2;
       for (const h of hubs) {
         const s = h.s, w = t * speed * slow; a.set(Math.sin(w * 1.31 + s) + .6 * Math.sin(w * 2.17 + s * 3.1), Math.sin(w * 1.13 + s * 1.7) + .6 * Math.sin(w * 2.41 + s * 2.3), Math.sin(w * 1.47 + s * .6) + .6 * Math.sin(w * 1.93 + s * 4.7)).multiplyScalar(forced ? .02 : .13 + .06 * excite).add(h.to);
@@ -104,7 +104,7 @@ export default {
       const fl = Math.max(finger.length(), 1e-3); a.copy(finger).multiplyScalar(Math.min(1, 1.12 / fl)); U.uHub.value[5].set(a.x, a.y, a.z, fingerW > .02 ? -(1.15 * fingerW + 1.5 * fk) : 0);
       U.uClock.value = t; U.uSkin.value = damp(U.uSkin.value, skinTo, 1.5, dt); { const f = dt * (.26 + .5 * excite + cut * .5) * slow; U.uFlow.value += f; th.style.uRush.value = f; let top = 0; for (const h of hubs) if (Math.abs(h.w) > Math.abs(top)) top = h.w; U.uDom.value = Math.sign(top) || 1; } U.uCarry.value = clamp(.19 + .3 * excite + cut * .5 - quiet * .1 - held * .16 - attn * .12, .03, .8); U.uFuzz.value = .05 + .12 * m.startled * (1 - still);
       U.uSquash.value = damp(U.uSquash.value, lerp(squashTo, .72, quiet) * (1 + still * .07 * Math.sin(t * 1.5)), 3.2, dt);
-      if (near) pinchP.lerp(near.p, pinch < .05 ? 1 : 1 - Math.exp(-25 * dt)); pinch = damp(pinch, near ? clamp(best * .35 + touching * .65, 0, 1) * (1 - calm) * (1 - still) * .8 : 0, near ? 12 : 3, dt); U.uPinch.value.set(pinchP.x, pinchP.y, pinchP.z, pinch);
+      if (near) pinchP.lerp(near.p, pinch < .05 ? 1 : 1 - Math.exp(-25 * dt)); pinch = damp(pinch, near ? clamp(best * .1 + touching * .9, 0, 1) * (1 - calm) * (1 - still) * .8 : 0, near ? 12 : 3, dt); U.uPinch.value.set(pinchP.x, pinchP.y, pinchP.z, pinch);
 
       // ---- pulled between two hands, then let go
       const st = body.stretch, amt = clamp(st?.amount ?? 0, 0, 1); amtNow = Math.max(amt, taut, Math.abs(stretchV) > 1.5 ? 1 : 0); kIdle = damp(kIdle, amtNow > .01 || forced ? 1 : lerp(kTo, 1, Math.max(quiet, held)), 2.6, dt); if (amtNow < .01) axis.lerp(axisTo, 1 - Math.exp(-2 * dt)).normalize(); if (amt > .01) { A.lerp(st.a, 1 - Math.exp(-30 * dt)); B.lerp(st.b, 1 - Math.exp(-30 * dt)); axis.copy(B).sub(A).normalize(); }
