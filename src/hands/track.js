@@ -60,7 +60,7 @@ class Track {
       h.radii[i] = RADII[i] * h.size;
     }
     h.age = tShow - this.t0; h.lost = lost; h.confidence = this.score * (lost < TUNE.coast ? 1 : Math.max(0, 1 - (lost - TUNE.coast) / (TUNE.gone - TUNE.coast)));
-    h.present = this.n >= 2 && lost < TUNE.gone; derive(h);
+    (h.eye ??= new Vector3()).setFromMatrixPosition(this.pose); h.present = this.n >= 2 && lost < TUNE.gone; derive(h);
   }
 }
 

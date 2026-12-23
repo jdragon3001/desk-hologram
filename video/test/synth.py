@@ -2,7 +2,7 @@
 Writes clip.mp4 and truth.json {fps,w,h,f,w2c (OpenCV, metres), points (6 desk points)}, depth0.npy style depth on request."""
 import sys, os, json, glob, subprocess, numpy as np, cv2
 from scipy.spatial.transform import Rotation as Ro
-W, H, F0, FPS = 1920, 1080, 1450., 30
+_K = float(os.environ.get('SYNTH_SCALE', 1)); W, H, F0, FPS = int(1920 * _K), int(1080 * _K), 1450. * _K, 30
 def textures():
     here = os.path.dirname(os.path.abspath(__file__)); fs = [f for n in ('wood_floor', 'fabric_pattern_05', 'brick_wall_001', 'plywood', 'concrete_wall_003') for f in glob.glob(here + f'/../../media/truth/_assets/poly/tex/{n}/diff.jpg')]; t = [cv2.resize(cv2.imread(f), (1024, 1024), interpolation=cv2.INTER_AREA) for f in fs[:5]]; rng = np.random.default_rng(4)
     while len(t) < 5:

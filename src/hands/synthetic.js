@@ -61,8 +61,10 @@ const over = V(-s * .5, -.85, .1).normalize(), away = p(.1).add(V(s * .1, 0, 0))
   throw({ c, r, rand, s }) {
     const whole = rand() < .4, f = V(-s * .7, .15, .6).normalize(), n = V(-s * .6, -.5, -.2).normalize(), d = V(-s * mix(-.4, 1, rand()), mix(.2, .8, rand()), mix(-.5, .7, rand())).normalize(), T = 3.0, speed = mix(1.0, 2.2, rand());
     const pre = whole ? PRE : PREP, on = whole ? GRAB : PINCH, an = whole ? 'palm' : 'pinch', g = whole ? c.clone().addScaledVector(n, -(r * .55 + .02)) : c.clone().addScaledVector(f, -r * .5), K = (t, at, sh, o) => key(t, { anchor: an, at, f, n, shape: sh, ...o });
-    const wind = g.clone().addScaledVector(d, -.07), len = speed * .15, rel = wind.clone().addScaledVector(d, len);
-    return { T, main: [K(0, g.clone().addScaledVector(f, -.22), REST), K(.7, g, pre), K(.95, g, on), K(1.1, g, on), K(1.4, wind, on), K(1.4 + .15 / 1.55 * 1.55, wind.clone().addScaledVector(d, len * .62), on), K(1.4 + .22, rel, pre, { linear: true }), K(1.95, rel.clone().addScaledVector(d, .07), pre), K(2.8, g.clone().addScaledVector(f, -.22), REST), K(T, g.clone().addScaledVector(f, -.22), REST)], truth: { gesture: 'throw', begin: 1.5, dir: d, speed } };
+    // one swing: the hand speeds up, the fingers open just after the fastest moment, and it slows down again
+    const wind = g.clone().addScaledVector(d, -.07), T1 = mix(.3, .42, rand()), D = speed * T1 / 1.875, open = mix(.5, .58, rand()), swing = [];
+    for (let i = 1; i <= 14; i++) { const u = i / 14, w = mj((u - open) / .22); swing.push(K(1.4 + u * T1, wind.clone().addScaledVector(d, D * mj(u)), { curl: on.curl.map((c, j) => mix(c, pre.curl[j], w)), spread: mix(on.spread, pre.spread, w), pinch: mix(on.pinch, pre.pinch, w) }, { linear: true })); }
+    return { T, main: [K(0, g.clone().addScaledVector(f, -.22), REST), K(.7, g, pre), K(.95, g, on), K(1.1, g, on), K(1.4, wind, on), ...swing, K(2.8, g.clone().addScaledVector(f, -.22), REST), K(T, g.clone().addScaledVector(f, -.22), REST)], truth: { gesture: 'throw', begin: 1.4 + open * T1, dir: d, speed } };
   },
   callback({ c, rand, s, home }) {
     const up = rand() < .5, at = home.clone().add(V(s * mix(.05, .16, rand()), mix(-.08, .06, rand()), mix(-.12, -.02, rand()))), T = 3.2, f = up ? V(-s * .35, .15, .9).normalize() : V(-s * .1, 1, .1).normalize(), n = up ? V(0, 1, .1) : V(-s * .15, .05, 1);

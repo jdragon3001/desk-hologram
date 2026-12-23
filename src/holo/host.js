@@ -14,6 +14,7 @@ export function createHost(ctx) {
     if (!b.home && s?.mode === 'desk' && desk) out.y = desk.y + b.hover * b.scale;
     if (b.slot) out.add(b.slot); return out;
   };
+  host.setKind = (b, id) => { if (!host.kinds[id] || b.bodyKind === id) return; b.kindState?.dispose?.(); b.kindState = null; b.bodyKind = id; b.vel.set(0, 0, 0); b.free = 0; };
   /** put a body somewhere: 'desk' (over the table), 'air' (in front of you), 'palm' (comes to your open hand) */
   host.place = (b, mode) => { b.place = mode; b.free = 0; if (mode === 'air') { b.home = V().set(0, -.02, -.55).applyMatrix4(ctx.camera.matrixWorld); } else b.home = null; if (mode === 'palm') { const h = ctx.hands?.list?.find(h => h.present && !h.mouse); if (h) b.calling = { hand: h, t: 6 }; } };
   host.add = async (id, opt = {}) => {

@@ -5,6 +5,7 @@ import { createHost } from '../holo/host.js';
 import { createRender } from '../render/index.js';
 import { createUI } from '../ui/index.js';
 import { createSound } from '../sound/index.js';
+import { installBring } from '../bring/index.js';
 
 const q = new URLSearchParams(location.search);
 const canvas = document.getElementById('view');
@@ -28,7 +29,7 @@ const nothing = { list: [], update() {}, latency: 0 };
 async function boot() {
   ctx.sound = await safe('sound', () => createSound(ctx), { play() {}, voice: () => ({ set() {}, stop() {} }) });
   ctx.source = await createSource(ctx);
-  ctx.host = createHost(ctx);
+  ctx.host = createHost(ctx); await safe('bring', () => installBring(ctx));
   ctx.ui = await safe('ui', () => createUI(ctx), { update() {} });          // first: it paints the opening screen
   ctx.render = await safe('render', () => createRender(ctx));
   const clip = q.get('clip'), fixed = q.has('t0');

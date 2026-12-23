@@ -16,6 +16,11 @@ export function makeHand(id, side) {
 }
 
 const a = new Vector3(), b = new Vector3(), c = new Vector3(), d = new Vector3(), clamp = x => x < 0 ? 0 : x > 1 ? 1 : x;
+// Distance between two fingertips. Seen by one camera, the part along the line of sight is a guess: forgive the first 12 mm of it.
+const DOUBT = .012;
+function apart(p, q, eye) {
+  if (!eye) return p.distanceTo(q); c.subVectors(p, q); d.subVectors(p, eye).normalize(); const z = c.dot(d), l2 = Math.max(0, c.lengthSq() - z * z), k = Math.max(0, Math.abs(z) - DOUBT); return Math.sqrt(l2 + k * k);
+}
 /** Fills palm, pinch, grip, curl from joints. Cheap: no allocation. */
 export function derive(h) {
   const J = h.joints, V = h.vel, s = h.size || 1;
@@ -40,7 +45,7 @@ export function derive(h) {
   h.grip = clamp((curl - .22) / .5);
   h.palm.open = clamp((.34 - Math.max(curl, h.curl[1], h.curl[2], h.curl[3] * .9)) / .22);
   // pinch: thumb tip to index (or middle) tip, on the surface of the flesh, in units of hand size
-  const di = J[4].distanceTo(J[8]), dm = J[4].distanceTo(J[12]) + .008, t = di <= dm ? 8 : 12, g = (Math.min(di, dm) / s - .016);
+  const di = apart(J[4], J[8], h.eye), dm = apart(J[4], J[12], h.eye) + .008, t = di <= dm ? 8 : 12, g = (Math.min(di, dm) / s - .016);
   h.pinch.strength = clamp(1 - (g - .008) / .034);
   h.pinch.pos.copy(J[4]).add(J[t]).multiplyScalar(.5);
   h.pinch.gap = g;
