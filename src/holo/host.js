@@ -9,17 +9,39 @@ export function createHost(ctx) {
   const host = { bodies: [], kinds: {}, looks: null, motions: null, lastActive: 0 }; // import track fills kinds / looks / motions
   const call = (b, n, ...a) => { try { b.inst?.[n]?.(...a); } catch (e) { report(b, n, e); } };
   const seen = new Set(), report = (b, n, e) => { const k = b.type + n + e.message; if (!seen.has(k)) { seen.add(k); console.error('hologram', b.type, n, e); ctx.errors.push(`${b.type}.${n}: ${e.stack || e}`); } };
-  const q0 = new URLSearchParams(location.search), faceClear = q0.has('face') || !q0.has('t0');
+    // you are in the picture: it floats beside your head, on the side with more room, whole
+  function beside(b, head, out) {
+    const c = ctx.camera, r = b.radius * 1.12, z = ctx.person.z + .02, ty = Math.tan(c.fov * Math.PI / 360) * .95, tx = ty * c.aspect; _h.copy(head).applyMatrix4(c.matrixWorldInverse);
+    if (!b.side || Math.abs(_h.x) > .12 && Math.sign(_h.x) === b.side) b.side = _h.x > 0 ? -1 : 1;      // a head that sways does not send it back and forth
+    out.set(clamp(_h.x + b.side * (.17 + r), -tx * z + r, tx * z - r), clamp(_h.y + .02, -ty * z + r, ty * z - r), -z).applyMatrix4(c.matrixWorld); if (b.slot) out.add(b.slot); return out;
+  }
+  // Nothing goes through you. Where it meets your outline it passes behind you, or in front when it was clearly nearer than you are.
+  const share = (x, y, r) => Math.max(ctx.person.at(x, y), ctx.person.at(x - r, y), ctx.person.at(x + r, y), ctx.person.at(x, y - r), ctx.person.at(x, y + r));
+  function pass(b, p, dt) {
+    if (!ctx.person?.here) { b.over = 0; return p; } const c = ctx.camera, ty = Math.tan(c.fov * Math.PI / 360); _h.copy(p).applyMatrix4(c.matrixWorldInverse); const z = Math.max(.05, -_h.z), u = _h.x / z / ty / c.aspect * .5 + .5, v = _h.y / z / ty * .5 + .5;
+    const on = share(u, v, b.radius / z / ty * .4), Z = ctx.person.z, r = b.radius; b.over = damp(b.over ?? 0, on > .4 ? 1 : 0, 9, dt);
+    if (on < .1 && b.over < .1) b.behind = z > Z - .1; else if (z > Z + .02) b.behind = true; else if (z < Z - .18) b.behind = false; if (b.behind == null) b.behind = true;
+    if (b.over < .02) return p; const wall = ctx.room?.raycast?.(clamp(u, 0, 1), 1 - clamp(v, 0, 1)), far = wall ? Math.max(Z + .16, -wall.point.applyMatrix4(c.matrixWorldInverse).z - r * .6) : 9;
+    const want = b.behind ? Math.min(Math.max(z, Z + .1 + r), far) : Math.min(z, Math.max(.2, Z - .1 - r)); return p.copy(_h.multiplyScalar(1 + (want / z - 1) * b.over)).applyMatrix4(c.matrixWorld);
+  }
+  // round your head: higher behind you, lower in front, so it never covers your face
+  function orbit(b, out) {
+    const c = ctx.camera, r = .24 + b.radius, a = b.turn += ctx.dt * .7; _h.copy(ctx.person.head).applyMatrix4(c.matrixWorldInverse); const s = Math.sin(a), k = Math.cos(a);      // k > 0: behind
+    const z = ctx.person.z + k * (k > 0 ? r : Math.min(r, ctx.person.z * .24)), ty = Math.tan(c.fov * Math.PI / 360) * z, tx = Math.max(0, ty * c.aspect - b.radius * 1.1);      // it stays in the picture all the way round
+    return out.set(clamp(_h.x + s * r * 1.15, -tx, tx), Math.max(_h.y + (k > 0 ? .05 : .2) * k + .01, b.radius * .9 - ty), -z).applyMatrix4(c.matrixWorld);
+  }
+  const inside = (b, p) => { const c = ctx.camera, r = b.radius * .7; _h.copy(p).applyMatrix4(c.matrixWorldInverse); const z = clamp(-_h.z, .2, 3), ty = Math.tan(c.fov * Math.PI / 360) * z, tx = ty * c.aspect; return p.set(clamp(_h.x, r - tx, tx - r), clamp(_h.y, r - ty, ty - r), -z).applyMatrix4(c.matrixWorld); };
+  host.orbit = (b, on = !b.laps) => { if (on && !ctx.person?.here) return false; if (on) { const c = ctx.camera; _h.copy(b.pos).applyMatrix4(c.matrixWorldInverse); _h2.copy(ctx.person.head ?? b.pos).applyMatrix4(c.matrixWorldInverse); b.turn = Math.atan2(_h.x - _h2.x, _h2.z - _h.z); b.laps = Infinity; } else b.laps = 0; return !!on; };
+  /** nearer (< 1) or further along the line you look down; it stays there */
+  host.push = (b, k) => { const c = ctx.camera; _h.copy(b.held?.pos ?? b.home ?? b.pos).applyMatrix4(c.matrixWorldInverse); const z = clamp(-_h.z * k, .22, 2.6); _h.multiplyScalar(z / -_h.z); const p = _h.applyMatrix4(c.matrixWorld); if (b.held) b.held.pos.copy(p); else { b.laps = 0; b.home = (b.home ?? V()).copy(p); } };
   host.home = (b, out, dodge) => {
+    const you = !b.home && ctx.person?.here && ctx.person.head; if (you) return beside(b, you, out);
+    if (!b.home && ctx.person && !ctx.stage && ctx.person.resultId == null && ctx.person.state !== 'failed') { const c = ctx.camera, t = Math.tan(c.fov * Math.PI / 360) * .6; return out.set(t * c.aspect * .56, t * .15, -.6).applyMatrix4(c.matrixWorld); }      // it does not know yet where you are: not in your face
     const s = ctx.room?.spot, desk = ctx.room?.desk; out.copy(b.home ?? s?.pos ?? _a.set(0, -.05, -.65));
     if (!b.home && s?.mode === 'desk' && desk) out.y = desk.y + b.hover * b.scale;
     if (b.slot) out.add(b.slot); if (dodge && b.dodge) out.add(b.dodge); // makes room for busy hands (set by touch), before the picture's edge and the face are kept clear
     // stay whole inside the picture: lower it first (never into the desk), then further away
     if (!b.home) { const c = ctx.camera, r = b.radius * 1.12, ty = Math.tan(c.fov * Math.PI / 360) * .95, low = desk ? desk.y + b.radius * .9 : -9; for (let i = 0; i < 3; i++) { _h.copy(out).applyMatrix4(c.matrixWorldInverse); const over = _h.y + r - ty * -_h.z; if (over <= 0) break; const drop = Math.min(over, Math.max(0, out.y - low)); out.y -= drop; if (drop < over - 1e-4) { _h2.copy(out).sub(c.position); _h2.y = 0; out.addScaledVector(_h2.normalize(), Math.min(.12, (over - drop) / ty)); } } }
-    // keep the person's face clear: slide to the side with more room, only as far as needed. Filmed test clips reach for a fixed spot, so not there (face=1 turns it on).
-    const f = ctx.faces?.list?.[0]?.pos; if (f && !b.home && faceClear) { const c = ctx.camera; _h.copy(out).applyMatrix4(c.matrixWorldInverse); _h2.copy(f).applyMatrix4(c.matrixWorldInverse); const hz = -_h.z, fz = -_h2.z, r = b.radius;
-      if (fz > hz * .9) { const up = (r / hz + .12 / fz) - Math.abs(_h.y / hz - _h2.y / fz), need = r / hz + .09 / fz, dx = _h.x / hz - _h2.x / fz; const sd = _h2.x > 0 ? -1 : 1; if (!b.side) { b.side = sd; b.sideAt = ctx.t; } else if (b.side !== sd && Math.abs(_h2.x / fz) > .12) { b.wrong ??= ctx.t; if (ctx.t - b.sideAt > 6 || ctx.t - b.wrong > 1.5 && Math.abs(_h2.x / fz) > .2) { b.side = sd; b.sideAt = ctx.t; b.wrong = null; } } else { b.wrong = null; if (b.side === sd) b.sideAt = Math.max(b.sideAt, ctx.t - 3); } // a head that sways does not send it back and forth
-        if (up > 0 && dx * b.side < need) { const room = Math.tan(c.fov * Math.PI / 360) * c.aspect * .95 - r / hz, want = Math.max(-room, Math.min(room, _h2.x / fz + b.side * need)); _h.x += (want * hz - _h.x) * Math.min(1, up / .05); out.copy(_h.applyMatrix4(c.matrixWorld)); } } }
     return out;
   };
   host.setKind = (b, id) => { if (!host.kinds[id] || b.bodyKind === id) return; b.kindState?.dispose?.(); b.kindState = null; b.bodyKind = id; b.vel.set(0, 0, 0); b.free = 0; };
@@ -27,7 +49,7 @@ export function createHost(ctx) {
   host.place = (b, mode) => { b.place = mode; b.free = 0; if (mode === 'air') { b.home = V().set(0, -.02, -.55).applyMatrix4(ctx.camera.matrixWorld); } else b.home = null; if (mode === 'palm') { const h = ctx.hands?.list?.find(h => h.present && !h.mouse); if (h) b.calling = { hand: h, t: 6 }; } };
   /** bring it home, whatever it is made of: heavy things are lifted back over the desk, floating ones drift */
   const off = (p, r = 0) => { const c = ctx.camera; _h.copy(p).applyMatrix4(c.matrixWorldInverse); const z = -_h.z, ty = Math.tan(c.fov * Math.PI / 360); return z < .05 || Math.abs(_h.x) + r * .8 > z * ty * c.aspect || Math.abs(_h.y) + r * .8 > z * ty; }; // cut off by the picture's edge
-  host.offPicture = off; host.recall = b => { if (b.home && off(b.home, b.radius)) b.home = null; b.free = 0; b.vel.set(0, 0, 0); b.angVel.set(0, 0, 0); b.calling = null; b.away = 0; if (b.bodyKind === 'float') return; b.kindState?.dispose?.(); b.kindState = null; host.home(b, b.pos); b.quat.identity(); b.appear = .25; };
+  host.offPicture = off; host.recall = b => { b.home = null; b.laps = 0; b.was = false; b.free = 0; b.vel.set(0, 0, 0); b.angVel.set(0, 0, 0); b.calling = null; b.away = 0; if (b.bodyKind === 'float') return; b.kindState?.dispose?.(); b.kindState = null; host.home(b, b.pos); b.quat.identity(); b.appear = .25; };
   host.add = async (id, opt = {}) => {
     const def = await get(id);
     const b = { id: nid++, type: id, def, seed: Math.random() * 100, pos: V(), quat: Q(), vel: V(), angVel: V(), scale: opt.scale ?? 1, baseRadius: def.radius ?? .1, hover: opt.hover ?? def.hover ?? .16,
@@ -54,7 +76,7 @@ export function createHost(ctx) {
   ctx.bus.on('touch', e => {
     const b = e.body; host.lastActive = ctx.t; if (!b) return; const m = b.mood; b.calm = 0;
     if (e.type === 'poke') { const s = clamp((e.touch?.speed ?? e.touch?.v?.length?.() ?? .3) / .8, .15, 1); if (b.bodyKind === 'float' && e.touch) { _a.copy(e.touch.p); if (_a.lengthSq() > 1e-8) b.vel.addScaledVector(_a.normalize().applyQuaternion(b.quat), -.22 * s); } m.startled = Math.max(m.startled, s); m.playful = Math.min(1, m.playful + .25); call(b, 'poke', e.touch); }
-    else if (e.type === 'throw') { b.vel.copy(e.vel).clampLength(0, 4); b.free = 2.6; b.held = null; m.playful = 1; call(b, 'throw', b.vel); }
+    else if (e.type === 'throw') { b.vel.copy(e.vel).clampLength(0, 4); b.free = 2.6; b.held = null; b.was = false; m.playful = 1; call(b, 'throw', b.vel); }
     else if (e.type === 'call') { b.calling = { hand: e.hand, t: 2.5 }; b.free = 0; m.curious = 1; call(b, 'call'); }
     else if (e.type === 'wave') { _a.copy(e.dir).setLength(1.1); b.vel.add(_a); b.free = 1.2; m.startled = .6; call(b, 'wave', e.dir); }
     else if (e.type === 'spin') { b.angVel.add(e.angVel); call(b, 'spin', e.angVel); }
@@ -77,14 +99,18 @@ export function createHost(ctx) {
     for (const k of ['x', 'y', 'z']) { const nx = (f * x[k] + dt * v[k] + hhoo * target[k]) * det, nv = (v[k] + hoo * (target[k] - x[k])) * det; x[k] = nx; v[k] = nv; } };
   function float(b, dt) {
     const r = b.radius, desk = ctx.room?.desk;
-    if (b.held) { b.free = 0; b.calling = null; spring(b.pos, b.vel, b.held.pos, b.held.mode === 'cup' ? 3.2 : 5.5, .85, dt); if (b.held.quat) { b.quat.slerp(b.held.quat, 1 - Math.exp(-18 * dt)); b.angVel.multiplyScalar(.8); } }
+    if (b.held) { b.free = 0; b.calling = null; b.laps = 0; b.was = true; pass(b, _a.copy(b.held.pos), dt); spring(b.pos, b.vel, _a, b.held.mode === 'cup' ? 3.2 : 5.5, .85, dt); if (b.held.quat) { b.quat.slerp(b.held.quat, 1 - Math.exp(-18 * dt)); b.angVel.multiplyScalar(.8); } }
     else if (b.calling) { const h = b.calling.hand, p = h?.present ? h.palm : null; b.calling.t -= dt; if (!p || b.calling.t < 0) b.calling = null; else { _a.copy(p.pos).addScaledVector(p.normal, r * .9 + .03); spring(b.pos, b.vel, _a, 1.5, .8, dt); } }
     else if (b.free > 0) { b.free -= dt; b.vel.multiplyScalar(Math.exp(-(b.free < 1 ? 2.2 : .5) * dt)); b.pos.addScaledVector(b.vel, dt); bounce(b, r, desk); }
     else {
+      if (b.was) { b.was = false; b.home = inside(b, b.pos.clone()); }      // it stays where you leave it
+      if (!b.met && ctx.person?.here && ctx.person.head && ctx.person.seenZ && b.age > 1.2) { b.met = true; if (!b.home && !b.slot && !host.greeted) { host.greeted = true; host.orbit(b, true); b.laps = b.turn + Math.PI * 2; } }      // hello: once round you
+      if (b.laps && ctx.person?.here) { if (b.turn > b.laps) b.laps = 0; orbit(b, _a); pass(b, _a, dt); spring(b.pos, b.vel, _a, 1.6, .9, dt); }
+      else {
       const t = ctx.t * (.6 + b.energy * .5), wander = .018 + .012 * b.mood.playful; host.home(b, _a, true);
       _a.x += noise(b.seed, t) * wander * 1.5; _a.y += noise(b.seed + 5, t * 1.3) * wander - b.mood.asleep * r * .35; _a.z += noise(b.seed + 9, t) * wander;
       if (b.attention && b.mood.asleep < .5) { _b.copy(b.attention).sub(b.pos); const d = _b.length(); if (d > r * 1.2 && d < .5) _a.addScaledVector(_b.normalize(), .035 * b.mood.curious * (1 - b.mood.startled * 2)); }
-      spring(b.pos, b.vel, _a, .55 + .5 * b.mood.startled, .62, dt);
+      pass(b, _a, dt); spring(b.pos, b.vel, _a, .55 + .5 * b.mood.startled, .62, dt); }
       if (desk && b.pos.y < desk.y + r * .55) { b.pos.y = desk.y + r * .55; if (b.vel.y < 0) b.vel.y *= -.4; }
     }
     // facing: turn toward what it is looking at, keep any spin the hand gave it

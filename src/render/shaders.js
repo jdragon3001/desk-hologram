@@ -97,7 +97,7 @@ void main(){
 
 // The relit room at camera size
 export const ROOM = CAM + /* glsl */`
-uniform sampler2D tV, tClean, tLow, tLow2, tE, tS, tI, tG, tTop, tMir, tMirB; uniform vec2 uPx; uniform sampler2D tAvg; uniform float uLight, uGloss, uPatch, uGridOn, uExpo; uniform vec4 uTop; uniform vec3 uTot;
+uniform sampler2D tV, tClean, tLow, tLow2, tE, tS, tI, tG, tTop, tMir, tMirB, tYou; uniform float uYou; uniform vec2 uPx; uniform sampler2D tAvg; uniform float uLight, uGloss, uPatch, uGridOn, uExpo; uniform vec4 uTop; uniform vec3 uTot;
 #define uRoomA texture(tAvg, vec2(.5))
  uniform mat4 uMirM; uniform float uDeskY; uniform vec4 uFoot;
 vec4 bilat(sampler2D t, vec2 uv, float z){                                                       // half size to full size without leaking over edges
@@ -117,12 +117,13 @@ void main(){
     patchK = (1. - exp(-texture(tTop, t).a * mix(10., 14., day))) * uPatch * mix(.85, 1.1, day) * desk * smoothstep(1., .6, length(q)); } }
   float vis = e.a; vec3 shine = s.rgb; vec3 add = alb * e.rgb * vis * (1. + rel) * mix(mix(.8, 2.1, exp(-dot(p - vec3(uFoot.x, uDeskY + .15, uFoot.y), p - vec3(uFoot.x, uDeskY + .15, uFoot.y)) * 3.)), 1., desk) + s.rgb * (1. + hp * .8);
   if (hand > .02) {                                                                              // skin and sleeve: a share of the light already there, multiplied into the picture, so their own shading stays
-    float cap = mix(6., .4, smoothstep(.015, .16, luma(base))), hk = smoothstep(.05, .45, hand); vec3 g = e.rgb * vis * 1.6 / (S * tint); g /= 1. + luma(g) / cap;
+    float cap = mix(6., 1.1, smoothstep(.015, .16, luma(base))), hk = smoothstep(.05, .45, hand); vec3 g = e.rgb * vis * 1.6 / (S * tint); g /= 1. + luma(g) / cap;
     vec3 sh = shine / (1. + luma(shine) / (cap * .25 * luma(V) + .003)); add = mix(add, V * g + sh, hk); }
   // varnish: a mirror image, blurred more the further the thing is from the wood, broken up by the grain
   if (desk > .01 && uGridOn > .5) { vec4 q = uMirM * vec4(p.x, uDeskY, p.z, 1.); vec2 mu = q.xy / q.w + vec2(hp * .006, hp * .012); vec3 vd = normalize(uCamP - p); float c = sat(vd.y), F = .04 + .96 * pow(1. - c, 5.);
     float up = smoothstep(0., .35, mu.y > 0. ? length(p.xz - uFoot.xy) / max(uFoot.z, .05) * .35 : 0.); vec3 r = mix(texture(tMir, mu).rgb, texture(tMirB, mu).rgb, .72 + .28 * up);
     vec2 ed = smoothstep(vec2(0.), vec2(.06), mu) * smoothstep(vec2(0.), vec2(.06), 1. - mu); r = mix(r, luma(r) * uTot / max(luma(uTot), 1e-5), .45); r *= mix(vec3(1.), alb / max(luma(alb), .02), .35); add += r * F * uGloss * ed.x * ed.y * desk * clamp(1. + hp * 2.2, .3, 1.9) * mix(.35, 1., vis) * exp(-pow(length(p.xz - uFoot.xy) / (uFoot.z * 1.7), 2.));      } // a weak smear that dies away toward the viewer; the pool is the main light
+  if (uYou > .5) add *= mix(1., smoothstep(.25, .8, texture(tYou, vUv).r), smoothstep(.02, .2, hand));      // your light ends at your outline, not in a ring on the wall behind
   add *= uLight; add *= 1. - patchK * .8; vec3 room = V * (1. - patchK * min(uLight, 1.)) * (1. - s.a) / uExpo;
   o = vec4(room + add / (1. + add * .35), 1.);
 }`;
@@ -140,6 +141,9 @@ export const BG = WARP + /* glsl */`
 uniform sampler2D tRoom, tDepth; uniform vec2 uJit, uNF; uniform float uDepthOn;
 void main(){ float dk; vec2 u = warp(vUv, dk); float z = uDepthOn > .5 ? max(texture(tDepth, vUv + uJit).r, uNF.x * 1.01) : uNF.y * .999; gl_FragDepth = clamp((1. / uNF.x - 1. / z) / (1. / uNF.x - 1. / uNF.y), 0., 1.);
   o = vec4(texture(tRoom, u).rgb * (1. - dk), 1.); }`;
+
+// a: the scene without you, b: with you in the way, y: how much of the pixel is you
+export const JOIN = `uniform sampler2D tA, tB, tY; void main(){ o = mix(ok4(texture(tA, vUv)), ok4(texture(tB, vUv)), smoothstep(.04, .96, texture(tY, vUv).r)); }`;
 
 // Only what the hologram added, for bloom
 export const BRIGHT = WARP + /* glsl */`uniform sampler2D tHolo, tRoom; uniform vec2 uPx; void main(){ float dk; vec3 c = vec3(0.); float w = 1e-5;

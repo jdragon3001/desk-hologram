@@ -6,4 +6,5 @@ b=https://storage.googleapis.com/mediapipe-models
 get() { [ -s "vendor/models/$1" ] || { curl -fL --retry 3 -o "vendor/models/$1.part" "$2" && mv "vendor/models/$1.part" "vendor/models/$1"; }; }
 get hand_landmarker.task   "$b/hand_landmarker/hand_landmarker/float16/latest/hand_landmarker.task"
 get face_detector.tflite   "$b/face_detector/blaze_face_short_range/float16/latest/blaze_face_short_range.tflite"
+get rvm_fp32.onnx          "https://github.com/PeterL1n/RobustVideoMatting/releases/download/v1.0.0/rvm_mobilenetv3_fp32.onnx"
 ls -la vendor/models

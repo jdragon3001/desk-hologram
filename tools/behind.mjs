@@ -1,0 +1,18 @@
+// A real mouse on a webcam picture of a person: does the hologram pass behind the head, stay where it is left, and come in front when brought nearer? node tools/behind.mjs [url query] [folder for pictures]
+import { chromium } from 'playwright-core'; import { spawn, execFileSync } from 'node:child_process'; import fs from 'node:fs'; import { freePort, serverUp } from './port.mjs';
+const extra = process.argv[2] || '', out = process.argv[3] || 'out/raw/behind', cam = `${out}/cam.mjpeg`, port = await freePort(5150); fs.mkdirSync(out, { recursive: true });
+execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', 'media/clips/me/1.mp4', '-vf', 'scale=1280:720,fps=30', '-q:v', '4', '-an', cam]);
+const srv = spawn(process.execPath, ['server.mjs', String(port)], { stdio: 'ignore' }), b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--use-angle=metal', '--use-file-for-fake-video-capture=' + cam] });
+let bad = 0; const say = (ok, what, v) => { console.log(ok ? 'ok  ' : 'FAIL', what, v); if (!ok) bad++; };
+try {
+  const p = await b.newPage({ viewport: { width: 1280, height: 720 } }); await serverUp(port, p); await p.goto(`http://localhost:${port}/?holo=heart${extra}`); await p.waitForFunction('window.__app?.room?.state === "ready"', null, { timeout: 90000 });
+  await p.waitForTimeout(12000); const st = () => p.evaluate(() => { const a = __app, f = a.host.focus, px = v => { v = v.clone().project(a.camera); return [(v.x * .5 + .5) * innerWidth, (.5 - v.y * .5) * innerHeight]; }; return { at: px(f.pos), head: a.faces.list[0] ? px(a.faces.list[0].pos) : [640, 280], depth: -f.pos.clone().applyMatrix4(a.camera.matrixWorldInverse).z, fps: a.perf.fps, errors: a.errors }; });
+  // how red the middle of the face is
+  const red = async (name, [x, y]) => { const f = `${out}/${name}.png`; await p.screenshot({ path: f }); const d = execFileSync('ffmpeg', ['-v', 'error', '-i', f, '-vf', `crop=60:60:${Math.round(x) - 30}:${Math.round(y) - 30},scale=1:1:flags=area`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']); return +(d[0] / (d[1] + d[2] + 1)).toFixed(2); };
+  let s = await st(); const H = s.head, plain = await red('before', H); say(Math.hypot(s.at[0] - H[0], s.at[1] - H[1]) > 150, 'it waits beside the head, not on it', s.at.map(Math.round));
+  await p.mouse.move(...s.at); await p.mouse.down(); await p.mouse.move(...H, { steps: 40 }); await p.waitForTimeout(1500); const behind = await red('behind', H); say(behind < plain * 1.35, 'dragged onto the head it is behind it: redness of the face', [plain, behind]);
+  await p.mouse.move(H[0] - 260, H[1] - 60, { steps: 30 }); await p.waitForTimeout(700); await p.mouse.up(); await p.waitForTimeout(4000); s = await st(); say(Math.hypot(s.at[0] - H[0] + 260, s.at[1] - H[1] + 60) < 60, 'let go, it stays there', s.at.map(Math.round));
+  const d0 = s.depth; await p.mouse.move(...s.at); await p.mouse.wheel(0, -900); await p.waitForTimeout(1500); s = await st(); say(s.depth < d0 * .6, 'the wheel brings it nearer', [d0, s.depth].map(v => +v.toFixed(2)));
+  await p.mouse.move(...s.at); await p.mouse.down(); await p.mouse.move(...H, { steps: 40 }); await p.waitForTimeout(1500); const front = await red('front', H); say(front > plain * 1.35, 'near, it passes in front of the face', [plain, front]); await p.mouse.up();
+  say(s.errors.length === 0, 'no errors', s.errors); console.log('frames a second', Math.round(s.fps));
+} catch (e) { say(false, 'ran to the end', e.message); } await b.close(); srv.kill(); fs.rmSync(cam, { force: true }); process.exit(bad ? 1 : 0);
