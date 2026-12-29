@@ -1,1 +1,24 @@
-{"name":"desk-hologram","private":true,"type":"module","scripts":{"start":"node server.mjs","check":"checks/all.sh"},"dependencies":{"@dimforge/rapier3d-compat":"^0.21.0","@mediapipe/tasks-vision":"^1.5.0","@sparkjsdev/spark":"^2.4.0","camera-controls":"^3.1.2","linkedom":"^0.18.15","occt-import-js":"^0.0.23","onnxruntime-web":"^1.31.1","opentype.js":"^1.3.4","playwright-core":"^1.66.1","three":"^0.188.0"}}
+{
+  "name": "desk-hologram",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "setup": "sh tools/hands/get-models.sh && sh tools/room/get-models.sh",
+    "start": "node server.mjs",
+    "test": "./test.sh",
+    "check": "checks/all.sh"
+  },
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "^0.21.0",
+    "@mediapipe/tasks-vision": "^1.5.0",
+    "@sparkjsdev/spark": "^2.4.0",
+    "camera-controls": "^3.1.2",
+    "linkedom": "^0.18.15",
+    "occt-import-js": "^0.0.23",
+    "onnxruntime-web": "^1.31.1",
+    "opentype.js": "^1.3.4",
+    "playwright-core": "^1.66.1",
+    "three": "^0.188.0"
+  },
+  "license": "MIT"
+}

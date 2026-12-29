@@ -1,4 +1,5 @@
-# How the reference creature moves (refs/desk-hologram.mov)
+# How the reference creature moves
+A study of a short phone film of a moving light creature (not in this repository).
 
 All 377 frames (30 fps, 440x960, phone interface cropped) were viewed; the last 34 are a frozen, dimmed end card. Sizes are in units of
 the ball's radius R (R = 95 px at f141). *Measured* = from pixels (`tools/ref/measure.py` or a ruler on a zoomed frame), *read* = judged by eye.

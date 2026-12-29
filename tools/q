@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """One shared turn for all short browser tests of this project.   tools/q node tools/room/view.mjs ...
-Puts the command in a list. One ticket in plans/tools/heavy then works through the whole list, one command at a time, so ten
+Without a queue program (see tools/heavy) the command simply runs. With one, it goes in a list, and one ticket works through the whole list, one command at a time, so ten
 waiting tests cost one wait. Prints the command's output and returns its exit code. Not for frame-rate tests (heavy --kind bench)."""
 import fcntl, json, os, re, subprocess, sys, time, uuid
 ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__))); D = os.path.join(ROOT, "logs", "q"); os.makedirs(D, exist_ok=True)
-HEAVY = os.path.join(ROOT, "..", "..", "plans", "tools", "heavy"); ONE = 170  # seconds for one command; Q_SEC=900 puts a long one in the slow lane
+HEAVY = os.environ.get("HEAVY") or os.path.join(ROOT, "..", "..", "plans", "tools", "heavy"); ONE = 170  # seconds for one command; Q_SEC=900 puts a long one in the slow lane
+if not os.path.exists(HEAVY): os.environ["SHOT_QUEUED"] = "1"; os.execvp(sys.argv[1], sys.argv[1:])
 SEC = int(os.environ.get("Q_SEC", ONE)); KIND = os.environ.get("Q_KIND") or ("quick" if SEC <= 175 else "gpu")
 if sys.argv[1:2] == ["--drain"]: KIND = sys.argv[2] if len(sys.argv) > 2 else ""  # "" = tickets from before the lanes
 ALL = int(os.environ.get("Q_ALL", 150 if KIND == "quick" else 600)); D = os.path.join(D, KIND); os.makedirs(D, exist_ok=True)
@@ -12,7 +13,7 @@ def alive(p):
     try: os.kill(p, 0); return True
     except OSError: return False
 def jobs():
-    """Oldest first, except commands holding a word from logs/q/first (the lead's order of the day)."""
+    """Oldest first, except commands holding a word from logs/q/first (what goes first today)."""
     try: first = open(os.path.join(ROOT, "logs", "q", "first")).read().split()
     except OSError: first = []
     def rank(f):
@@ -22,7 +23,7 @@ def jobs():
     return sorted((f for f in os.listdir(D) if f.endswith(".job")), key=rank)
 def script(j): return next((os.path.basename(c) for c in j["cmd"] if re.search(r"\.(mjs|js|py|sh)$", c)), j["cmd"][0])
 def drain():
-    long = KIND == "quick" and os.environ.get("Q_LONG")  # one steady job in the cpu lane until 08:00 (agreed with the orchestrator); it holds the fast-lane locks so nobody asks for those places
+    long = KIND == "quick" and os.environ.get("Q_LONG")  # one steady job in the cpu lane; it holds the fast-lane locks so nobody asks for those places
     if long: keep = [open(os.path.join(D, n), "w") for n in ("lock", "lock2")]; [fcntl.flock(k, fcntl.LOCK_EX) for k in keep]
     t0 = time.time(); idle = time.time()
     while time.time() - t0 < ALL:

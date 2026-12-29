@@ -1,6 +1,6 @@
 # The library: what makes each hologram its own thing
 One file each in src/holo/holograms/<id>.js (plus helpers in src/holo/kit/ if two or more share them). No two may feel the same:
-each has its own **touch verb**, the thing only it does. Judges cut any they would not show a friend.
+each has its own **touch verb**, the thing only it does. If you would not show it to a friend, leave it out.
 Look: linear HDR light in dark air, fine detail at 1080p, reads at 200 px, beautiful on a bright desk too (needs some alpha-dense core, not only additive).
 Shared basics for all: notices a finger before contact, answers within the same frame, held, stretched, thrown, called back; sleeps when ignored.
 
@@ -11,7 +11,7 @@ Shared basics for all: notices a finger before contact, answers within the same 
 | koi | creature | two koi in invisible water with caustics | circles your hand; nibbles a still fingertip; scatters when quick |
 | butterflies | creature | 60 paper-light butterflies | lands on a still finger; bursts off when it moves |
 | dragon | creature | tiny ribbon dragon with whiskers | coils round the finger; pinch its nose: sneezes sparks |
-| filament | energy | orb of light filaments (refs/orb.jpeg) | two hands pull it apart into strands |
+| filament | energy | orb of light filaments | two hands pull it apart into strands |
 | plasma | energy | glass globe with branching arcs | arcs jump to each fingertip, thicker as you near |
 | galaxy | energy | 60k-star spiral | swipe spins it; finger stirs a wake; pinch collapses a core flash |
 | blackhole | energy | lensing disc that bends the room behind | feeds on your finger's light: finger smears into the ring |

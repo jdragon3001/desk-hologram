@@ -54,6 +54,7 @@ export default function (route, { root }) {
   }
 
   route('POST', '/api/video/upload', async (req, res, url) => {
+    if (!fs.existsSync(path.join(root, 'video/.venv/bin/python'))) { req.resume(); return fail(res, 'Phone videos are not set up here. Run video/setup.sh once.', 503); }
     const name = path.basename(url.searchParams.get('name') || 'clip.mp4').slice(0, 120), ext = path.extname(name).toLowerCase();
     if (!OK_EXT.test(ext)) { req.resume(); return fail(res, 'That file is not a video this can read. Use an mp4 or mov from your phone.'); }
     if (+req.headers['content-length'] > MAX_UPLOAD) { req.resume(); return fail(res, 'That video is over 4 GB. Trim it to the part you need, 5 to 20 seconds is best.', 413); }

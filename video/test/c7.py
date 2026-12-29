@@ -14,7 +14,7 @@ if '--work' in sys.argv:
     sys.exit()
 left = lambda: sum(stale(x[0]) for x in rooms + clips); before = 1e9
 if '--fresh' in sys.argv: [os.remove(f'{out}/{x[0]}/solve.json') for x in rooms + clips if os.path.exists(f'{out}/{x[0]}/solve.json')]; sys.argv.remove('--fresh')
-while '--report' not in sys.argv and 0 < left() < before: before = left(); subprocess.run([R + '/../../plans/tools/heavy', '--kind', 'gpu', '--mem', '12', '--project', 'desk-hologram', '--', sys.executable, os.path.abspath(__file__), '--work'])
+while '--report' not in sys.argv and 0 < left() < before: before = left(); subprocess.run([R + '/tools/heavy', '--kind', 'gpu', '--mem', '12', '--project', 'desk-hologram', '--', sys.executable, os.path.abspath(__file__), '--work'])
 def quality(n):
     try: return json.load(open(f'{out}/{n}/solve.json'))['quality']
     except Exception: return dict(verdict='missing', reason='')

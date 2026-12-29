@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Phone clip in, camera + depth + desk out.   solve.py <clip> <job folder> [--max-s 20]
-Prints one JSON line per step {stage, progress, message}. Writes frames.mp4, solve.json, depth.bin (docs/briefs/solver.md).
+Prints one JSON line per step {stage, progress, message}. Writes frames.mp4, solve.json, depth.bin.
 Method: sub-pixel tracks on every frame (tracks.py) -> learned first guess of cameras and depth on ~20 key frames
 (learned.py) -> bundle adjustment of all cameras, points and focal length (ba.py) -> metric scale -> dense depth fitted
 to the solved points -> gravity and desk from the depth."""

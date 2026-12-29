@@ -4,7 +4,7 @@
 
 ## The one hard fact
 One camera sees a fingertip to about 1 mm sideways and to centimetres along the line of sight. Everything below follows from it.
-- Jitter of the real tracker on four real hand films, at 0.5 m (M, tools/hands/jitter.mjs): sideways 0.7-2.6 mm, palm depth 1.9-3.3 mm, finger against palm 0.9-1.2 mm.
+- Jitter of the real tracker on four real hand films, at 0.5 m (M): sideways 0.7-2.6 mm, palm depth 1.9-3.3 mm, finger against palm 0.9-1.2 mm.
 - Slow drift (sideways 3 mm, depth 12 mm, finger bend 6 mm, palm tilt .15) is assumed (A): films have no depth truth.
 
 ## Placement (solve.js)

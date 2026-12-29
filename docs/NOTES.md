@@ -1,12 +1,5 @@
-# Desk hologram: research notes, 2026-12-23 00:10 (project folder untouched since the pause)
-Goal: a hologram living in the webcam picture that you touch and that answers; also locked into phone clips. Plan: hologram/plans/04-desk-hologram.md.
-(The write pause was lifted by the owner on 2026-12-23.)
-
-## On disk (projects/desk-hologram, branch run/build; 1 commit, rest uncommitted)
-Contracts, owners, brief, library design (docs/). App core, camera source, host, registry, headless capture tool. Room: fake desk works, live is a stub.
-Hands: tracker, solver, size learning, synthetic hands; touch engine missing. threads.js (GPU spring threads) written; thread.js missing. src/video written, never run.
-server/video.mjs written; solve.py missing. Room models downloaded. Light, import, sound, page: only placeholders. Nothing joined, nothing measured, no check passes yet.
-13 tracks were cut off mid-work: restart each with "continue from the files on disk", at most a few at a time.
+# Research notes, December 2026
+A hologram living in the webcam picture that you touch and that answers; also locked into phone clips. These are the facts the choices rest on.
 
 ## Picks (S = read at source, R = search summary only, G = my judgement)
 - Camera solve: pycolmap 4.2.1 has arm64 wheels, GLOMAP global mapper, ALIKED + LightGlue through ONNX (S). So no Homebrew COLMAP. Hybrid: DA3 depth/pose as start and fallback, COLMAP bundle adjustment for drift (G). DA3 paper claims 35.7% better pose than VGGT (R). Bake-off still owed.
@@ -25,10 +18,6 @@ Felt delay limit ~100-110 ms (haptic studies, R); sound under 30 ms feels live (
 
 ## Reference creature (research/thread-motion.md)
 700-800 seeds on a flattened ball, each drawing the field line through it between 4-5 moving hubs; one number, line length, makes every form. Light linear 1:.35:.56.
-
-## Order when allowed
-1 thread.js + touch engine + fake room: one finger, one ball (hardest part). 2 live room + light on the desk. 3 real clips, C1-C3. 4 library, import, sound, page. 5 phone video. 6 polish loop.
-Heavy: few agents at once; the first launch had 15 here with 10 other plans and overloaded the Mac.
 
 ## Phone video: which method wins so far (solver track, 2026-12-23 05:10)
 Leading: **hybrid** (video/solve.py): Depth Anything 3 Large for the first guess, then sub-pixel tracks and our own bundle adjustment.

@@ -29,3 +29,12 @@
 28. Phone as second eye: a phone at the side gives real depth behind the hands.
 29. Desk pinball with real objects as bumpers.
 30. Seasons: every hologram has a winter version for one week.
+
+# Known weak spots worth fixing first
+From a fresh read of the whole project. The first one gains the most.
+1. **Record one real hand** poking, holding, throwing and typing for a minute with the app open, and replay it in every check.
+2. **One gate for a first hold or throw** instead of many exceptions in `src/touch/index.js`: the hand came from outside, open, and slowed near it. A simple version was tried and lost on the measures (DECISIONS.md), so score it on films never used for tuning.
+3. **Shapes for touch.** A hologram may return `distance(p)`; the ones without it are touched as a ball, so on flat or hollow shapes the finger lands in empty air.
+4. **Depth forgiveness for a pointing finger** over the hologram: one camera is off by centimetres while contact asks for millimetres.
+5. **Your own hand in daylight** can turn orange and flat with a dark outline: limit added light on skin, soften the hand mask, end it at the wrist.
+6. **The thread creature by day** is a busy tangle: calmer at rest, fewer beads.

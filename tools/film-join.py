@@ -9,4 +9,4 @@ for k, s in enumerate(S):
     if k: f.append(f"[{'s0' if k == 1 else 'x%d' % (k-1)}][s{k}]xfade=transition=fade:duration={D}:offset={end-D:.3f}[x{k}]"); end += d - D
     else: end = d
 n = len(S); f.append(f"[x{n-1}]fade=t=in:d=0.5,fade=t=out:st={end-.8:.3f}:d=0.8[v]"); f.append(f"[{n}:a]volume=0.6,afade=t=in:d=1,afade=t=out:st={end-2:.3f}:d=2[a]")
-sys.exit(subprocess.call(['ffmpeg', '-v', 'error', '-y', *ins, '-i', 'media/audio/music-calm.flac', '-filter_complex', ';'.join(f), '-map', '[v]', '-map', '[a]', '-t', f'{end:.3f}', '-c:v', 'libx264', '-threads', '6', '-crf', '18', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-movflags', '+faststart', 'out/film.mp4']) or print('out/film.mp4', round(end, 1), 's'))
+sys.exit(subprocess.call(['ffmpeg', '-v', 'error', '-y', *ins, '-i', 'media/audio/music-calm.flac', '-filter_complex', ';'.join(f), '-map', '[v]', '-map', '[a]', '-t', f'{end:.3f}', '-c:v', 'libx264', '-threads', '3', '-crf', '20', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-movflags', '+faststart', 'out/film.mp4']) or print('out/film.mp4', round(end, 1), 's'))

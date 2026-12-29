@@ -1,6 +1,6 @@
 // Drive the app headless. node tools/shot.mjs --url '/?clip=/media/x.mp4&t0=1&hands=poke' --frames 30,60,90 --out out/raw/name [--port 5145] [--w 1280 --h 720] [--every 1 --to 120] [--eval 'js']
 // --holos fire,koi shoots several holograms in one browser. Fixed-step mode only (t0=1). Writes PNGs and prints page errors. For live fps use --live 10 (seconds) and [--cam file.mjpeg].
-// It queues itself: one browser of this project at a time, and only when the shared Mac has GPU room (plans/tools/heavy).
+// It queues itself: one browser of this project at a time, and only when the shared Mac has GPU room (tools/heavy).
 import { chromium } from 'playwright-core'; import { spawn, spawnSync } from 'node:child_process'; import fs from 'node:fs'; import { freePort } from './port.mjs'; import { fileURLToPath } from 'node:url';
 const underHeavy = () => { for (let pid = process.ppid, i = 0; pid > 1 && i < 12; i++) { const r = spawnSync('ps', ['-o', 'ppid=,command=', '-p', String(pid)], { encoding: 'utf8' }).stdout.trim(), m = r.match(/^(\d+)\s+(.*)$/s); if (!m) return false; if (/tools\/heavy\b/.test(m[2]) && !/zsh -c|bash -c/.test(m[2])) return true; pid = +m[1]; } return false; };
 if (!process.env.SHOT_QUEUED && !underHeavy()) { const r = spawnSync(fileURLToPath(new URL('./q', import.meta.url)), [process.execPath, fileURLToPath(import.meta.url), ...process.argv.slice(2)], { stdio: 'inherit' }); process.exit(r.status ?? 1); }

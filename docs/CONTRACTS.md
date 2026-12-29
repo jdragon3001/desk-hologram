@@ -1,4 +1,5 @@
-# Contracts (the lead owns this file; ask before changing a shape, adding fields is fine)
+# Contracts
+How the parts talk to each other. Adding fields is fine; changing a shape means changing every reader.
 
 Browser app, plain ES modules, no build step. three r188 **WebGLRenderer** (WebGL2, GLSL). `server.mjs` serves the app on 5140
 and maps bare imports with an import map in `index.html`. Tests use 5141-5149. ML runs in workers. Never block the main thread > 4 ms.

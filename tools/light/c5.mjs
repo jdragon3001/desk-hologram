@@ -2,7 +2,7 @@
 import { chromium } from 'playwright-core'; import { spawn } from 'node:child_process';
 const port = 5146, N = +(process.argv[2] ?? 1800), srv = spawn(process.execPath, ['server.mjs', String(port)], { stdio: 'ignore' }); let b, ok = false;
 try { await new Promise(r => setTimeout(r, 500)); b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal'] }); const p = await b.newPage({ viewport: { width: 1280, height: 720 } }); p.on('pageerror', e => console.log('page', e.message));
-  await (await import('../port.mjs')).serverUp(port, p); await p.goto(`http://localhost:${port}/?t0=1&room=fake&hands=poke&holo=galaxy&clip=/media/test/stage.mp4&shot=1`); await p.waitForFunction('window.__app?.booted', null, { timeout: 90000 }); await p.evaluate(() => __app.step(2));
+  await (await import('../port.mjs')).serverUp(port, p); await p.goto(`http://localhost:${port}/?t0=1&room=fake&hands=poke&holo=galaxy&clip=/assets/stage/stage.mp4&shot=1`); await p.waitForFunction('window.__app?.booted', null, { timeout: 90000 }); await p.evaluate(() => __app.step(2));
   const res = await p.evaluate(async N => {
     const THREE = await import('three'), { material, draw, target } = await import('/src/render/pass.js'), a = __app, R = a.render, r = a.renderer, noise = a.room.camera.noise = { a: 1e-5, b: 4e-4 };
     const H = 'uniform float uT; float h(vec3 p){ p = fract(p * .1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); } float gs(float k){ vec3 p = vec3(gl_FragCoord.xy, uT * 7.3 + k * 91.7); return (h(p) + h(p + 17.1) + h(p + 39.7) + h(p + 71.9) - 2.) * 1.732; }';
